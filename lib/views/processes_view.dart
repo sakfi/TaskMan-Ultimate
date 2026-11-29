@@ -17,7 +17,10 @@ class ProcessesView extends StatelessWidget {
     final isLightSkin = skin.windowBackground.computeLuminance() > 0.5;
     final showHeatmap = provider.showProcessHeatmap;
     final totalMemBytes = metrics?.totalMemoryBytes ?? (16 * 1024 * 1024 * 1024);
-    final activeGpuUtil = provider.activeGpuAdapter?.gpuUtilizationPercent ?? metrics?.thermals.gpuUtilization ?? 0.0;
+    final activeGpuAdapter = provider.activeGpuAdapter;
+    final activeGpuUtil = activeGpuAdapter?.gpuUtilizationPercent ?? metrics?.thermals.gpuUtilization ?? 0.0;
+    final activeVramPct = activeGpuAdapter?.vramUsagePercent ?? 0.0;
+    final totalVramBytes = activeGpuAdapter?.adapter.dedicatedVramBytes ?? (8 * 1024 * 1024 * 1024);
 
     ProcessInfo? selectedProc;
     if (selectedPid != null) {
@@ -386,6 +389,24 @@ class ProcessesView extends StatelessWidget {
                     label: 'Network',
                     sortField: ProcessSortField.network,
                   ),
+                if (provider.isProcessColumnVisible('gpu'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    topStat: '${activeGpuUtil.round()}%',
+                    label: 'GPU',
+                    sortField: ProcessSortField.gpu,
+                  ),
+                if (provider.isProcessColumnVisible('vram'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    topStat: '${activeVramPct.round()}%',
+                    label: 'VRAM',
+                    sortField: ProcessSortField.vram,
+                  ),
                 if (provider.isProcessColumnVisible('power'))
                   _metricHeaderCell(
                     provider: provider,
@@ -403,23 +424,6 @@ class ProcessesView extends StatelessWidget {
                     label: 'Power usage trend',
                     sortField: ProcessSortField.powerUsageTrend,
                     alignLeft: true,
-                  ),
-                if (provider.isProcessColumnVisible('vram'))
-                  _metricHeaderCell(
-                    provider: provider,
-                    skin: skin,
-                    flex: 2,
-                    label: 'VRAM',
-                    sortField: ProcessSortField.vram,
-                  ),
-                if (provider.isProcessColumnVisible('gpu'))
-                  _metricHeaderCell(
-                    provider: provider,
-                    skin: skin,
-                    flex: 2,
-                    topStat: '${activeGpuUtil.round()}%',
-                    label: 'GPU',
-                    sortField: ProcessSortField.gpu,
                   ),
                 if (provider.isProcessColumnVisible('priority'))
                   _metricHeaderCell(
@@ -571,6 +575,33 @@ class ProcessesView extends StatelessWidget {
                                 isSelected: isSelected,
                                 bold: proc.networkMbps >= 5.0,
                               ),
+                            // GPU %
+                            if (provider.isProcessColumnVisible('gpu'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.gpuPercent > 0 ? '${proc.gpuPercent.toStringAsFixed(1)}%' : '0%',
+                                tier: _cpuHeatTier(proc.gpuPercent),
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                bold: proc.gpuPercent >= 15.0,
+                              ),
+                            // VRAM (WDDM Local Usage)
+                            if (provider.isProcessColumnVisible('vram'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.gpuDedicatedBytes > 0 ? proc.formattedGpuVram : '0 MB',
+                                tier: _memoryHeatTier(
+                                  totalVramBytes > 0 ? (proc.gpuDedicatedBytes / totalVramBytes) : 0.0,
+                                  proc.gpuDedicatedBytes,
+                                ),
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                bold: proc.gpuDedicatedBytes >= 1024 * 1024 * 1024,
+                              ),
                             // Power usage
                             if (provider.isProcessColumnVisible('power'))
                               _heatmapCell(
@@ -596,39 +627,6 @@ class ProcessesView extends StatelessWidget {
                                 isSelected: isSelected,
                                 alignLeft: true,
                                 bold: proc.powerUsageTrendTier >= 3,
-                              ),
-                            // VRAM (optional)
-                            if (provider.isProcessColumnVisible('vram'))
-                              Expanded(
-                                flex: 2,
-                                child: Container(
-                                  alignment: Alignment.centerRight,
-                                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                                  child: Text(
-                                    proc.gpuDedicatedBytes > 0 ? proc.formattedGpuVram : '-',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontFamily: 'Consolas',
-                                      color: proc.gpuDedicatedBytes > 0
-                                          ? skin.getChannel('gpu').accent
-                                          : skin.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            // GPU % (optional)
-                            if (provider.isProcessColumnVisible('gpu'))
-                              _heatmapCell(
-                                flex: 2,
-                                text: proc.gpuPercent > 0 ? '${proc.gpuPercent.toStringAsFixed(1)}%' : '0%',
-                                tier: _cpuHeatTier(proc.gpuPercent),
-                                showHeatmap: showHeatmap && !isSelected,
-                                isLightSkin: isLightSkin,
-                                skin: skin,
-                                isSelected: isSelected,
-                                bold: proc.gpuPercent >= 15.0,
                               ),
                             // Priority (optional)
                             if (provider.isProcessColumnVisible('priority'))
@@ -683,7 +681,7 @@ class ProcessesView extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Text(
-                  'CPU: ${selectedProc.formattedCpu}  |  RAM: ${selectedProc.formattedMemoryMB}  |  Disk: ${selectedProc.formattedDisk}  |  Net: ${selectedProc.formattedNetwork}  |  Power: ${selectedProc.powerUsageLevel}  |  VRAM: ${selectedProc.formattedGpuVram}',
+                  'CPU: ${selectedProc.formattedCpu}  |  RAM: ${selectedProc.formattedMemoryMB}  |  Disk: ${selectedProc.formattedDisk}  |  Net: ${selectedProc.formattedNetwork}  |  GPU: ${selectedProc.gpuPercent.toStringAsFixed(1)}%  |  VRAM: ${selectedProc.formattedGpuVram}  |  Power: ${selectedProc.powerUsageLevel}',
                   style: TextStyle(fontSize: 11, color: skin.textSecondary),
                 ),
                 if (selectedProc.gpuRuntimes.isNotEmpty) ...[

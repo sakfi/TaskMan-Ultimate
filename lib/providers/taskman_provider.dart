@@ -124,12 +124,14 @@ class TaskManProvider extends ChangeNotifier {
 
   bool _sortAscending = false;
 
-  // Visible columns in Processes tab (Windows Task Manager style defaults)
+  // Visible columns in Processes tab (Windows Task Manager + GPU/VRAM defaults)
   final Set<String> _visibleProcessColumns = {
     'cpu',
     'memory',
     'disk',
     'network',
+    'gpu',
+    'vram',
     'power',
     'powerTrend',
   };

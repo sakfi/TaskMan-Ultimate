@@ -99,6 +99,8 @@ void main() {
     expect(find.text('Memory'), findsOneWidget);
     expect(find.text('Disk'), findsOneWidget);
     expect(find.text('Network'), findsOneWidget);
+    expect(find.text('GPU'), findsOneWidget);
+    expect(find.text('VRAM'), findsOneWidget);
     expect(find.text('Power usage'), findsOneWidget);
     expect(find.text('Power usage trend'), findsOneWidget);
     expect(find.text('Columns'), findsOneWidget);
