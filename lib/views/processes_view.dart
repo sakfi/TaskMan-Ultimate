@@ -11,8 +11,13 @@ class ProcessesView extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<TaskManProvider>();
     final skin = provider.currentSkin;
+    final metrics = provider.latestMetrics;
     final processes = provider.filteredProcesses;
     final selectedPid = provider.selectedPid;
+    final isLightSkin = skin.windowBackground.computeLuminance() > 0.5;
+    final showHeatmap = provider.showProcessHeatmap;
+    final totalMemBytes = metrics?.totalMemoryBytes ?? (16 * 1024 * 1024 * 1024);
+    final activeGpuUtil = provider.activeGpuAdapter?.gpuUtilizationPercent ?? metrics?.thermals.gpuUtilization ?? 0.0;
 
     ProcessInfo? selectedProc;
     if (selectedPid != null) {
@@ -61,6 +66,43 @@ class ProcessesView extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // Columns & Heatmap Picker
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: DropDownButton(
+                          title: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(FluentIcons.column_options, size: 12),
+                              SizedBox(width: 5),
+                              Text('Columns', style: TextStyle(fontSize: 12)),
+                            ],
+                          ),
+                          items: [
+                            _columnToggleItem('CPU', 'cpu', provider),
+                            _columnToggleItem('Memory', 'memory', provider),
+                            _columnToggleItem('Disk', 'disk', provider),
+                            _columnToggleItem('Network', 'network', provider),
+                            _columnToggleItem('Power usage', 'power', provider),
+                            _columnToggleItem('Power usage trend', 'powerTrend', provider),
+                            const MenuFlyoutSeparator(),
+                            _columnToggleItem('GPU %', 'gpu', provider),
+                            _columnToggleItem('VRAM', 'vram', provider),
+                            _columnToggleItem('PID', 'pid', provider),
+                            _columnToggleItem('Priority', 'priority', provider),
+                            const MenuFlyoutSeparator(),
+                            MenuFlyoutItem(
+                              leading: Icon(
+                                provider.showProcessHeatmap ? FluentIcons.checkbox_composite : FluentIcons.checkbox,
+                                size: 12,
+                              ),
+                              text: const Text('Heatmap Shading'),
+                              onPressed: () => provider.toggleProcessHeatmap(),
+                            ),
+                          ],
+                        ),
+                      ),
+
                       // Open File Location Button (Always Visible)
               Padding(
                 padding: const EdgeInsets.only(right: 6),
@@ -122,34 +164,44 @@ class ProcessesView extends StatelessWidget {
                     selectedProc != null ? 'Priority: ${selectedProc.priorityName}' : 'Set Priority',
                     style: const TextStyle(fontSize: 12),
                   ),
-                  items: selectedProc != null
-                      ? [
-                          MenuFlyoutItem(
-                            text: const Text('Realtime'),
-                            onPressed: () => provider.setPriority(selectedProc!.pid, PRIORITY_REALTIME),
-                          ),
-                          MenuFlyoutItem(
-                            text: const Text('High'),
-                            onPressed: () => provider.setPriority(selectedProc!.pid, PRIORITY_HIGH),
-                          ),
-                          MenuFlyoutItem(
-                            text: const Text('Above Normal'),
-                            onPressed: () => provider.setPriority(selectedProc!.pid, PRIORITY_ABOVE_NORMAL),
-                          ),
-                          MenuFlyoutItem(
-                            text: const Text('Normal'),
-                            onPressed: () => provider.setPriority(selectedProc!.pid, PRIORITY_NORMAL),
-                          ),
-                          MenuFlyoutItem(
-                            text: const Text('Below Normal'),
-                            onPressed: () => provider.setPriority(selectedProc!.pid, PRIORITY_BELOW_NORMAL),
-                          ),
-                          MenuFlyoutItem(
-                            text: const Text('Low (Idle)'),
-                            onPressed: () => provider.setPriority(selectedProc!.pid, PRIORITY_IDLE),
-                          ),
-                        ]
-                      : [],
+                  items: [
+                    MenuFlyoutItem(
+                      text: const Text('Realtime'),
+                      onPressed: selectedProc != null
+                          ? () => provider.setPriority(selectedProc!.pid, PRIORITY_REALTIME)
+                          : null,
+                    ),
+                    MenuFlyoutItem(
+                      text: const Text('High'),
+                      onPressed: selectedProc != null
+                          ? () => provider.setPriority(selectedProc!.pid, PRIORITY_HIGH)
+                          : null,
+                    ),
+                    MenuFlyoutItem(
+                      text: const Text('Above Normal'),
+                      onPressed: selectedProc != null
+                          ? () => provider.setPriority(selectedProc!.pid, PRIORITY_ABOVE_NORMAL)
+                          : null,
+                    ),
+                    MenuFlyoutItem(
+                      text: const Text('Normal'),
+                      onPressed: selectedProc != null
+                          ? () => provider.setPriority(selectedProc!.pid, PRIORITY_NORMAL)
+                          : null,
+                    ),
+                    MenuFlyoutItem(
+                      text: const Text('Below Normal'),
+                      onPressed: selectedProc != null
+                          ? () => provider.setPriority(selectedProc!.pid, PRIORITY_BELOW_NORMAL)
+                          : null,
+                    ),
+                    MenuFlyoutItem(
+                      text: const Text('Low (Idle)'),
+                      onPressed: selectedProc != null
+                          ? () => provider.setPriority(selectedProc!.pid, PRIORITY_IDLE)
+                          : null,
+                    ),
+                  ],
                 ),
               ),
 
@@ -262,90 +314,122 @@ class ProcessesView extends StatelessWidget {
   ),
 ),
 
-        // Process Table Header
+        // Process Table Header (Windows Task Manager style with live totals)
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: skin.headerBackground.withValues(alpha: 0.5),
-          child: Row(
-            children: [
-              Expanded(
-                flex: 4,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => provider.setSort(ProcessSortField.name),
-                  child: Row(
-                    children: [
-                      Text('Name', style: _headerStyle(skin)),
-                      _sortIcon(provider, ProcessSortField.name),
-                    ],
+          padding: const EdgeInsets.only(left: 16, right: 8),
+          decoration: BoxDecoration(
+            color: skin.headerBackground.withValues(alpha: 0.65),
+            border: Border(bottom: BorderSide(color: skin.tileStroke)),
+          ),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  flex: 4,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => provider.setSort(ProcessSortField.name),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text('Name', style: _headerStyle(skin)),
+                          _sortIcon(provider, ProcessSortField.name),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              Expanded(
-                flex: 2,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => provider.setSort(ProcessSortField.pid),
-                  child: Row(
-                    children: [
-                      Text('PID', style: _headerStyle(skin)),
-                      _sortIcon(provider, ProcessSortField.pid),
-                    ],
+                if (provider.isProcessColumnVisible('pid'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    label: 'PID',
+                    sortField: ProcessSortField.pid,
                   ),
-                ),
-              ),
-              Expanded(
-                flex: 3,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => provider.setSort(ProcessSortField.memory),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Text('Memory', style: _headerStyle(skin)),
-                      _sortIcon(provider, ProcessSortField.memory),
-                    ],
+                if (provider.isProcessColumnVisible('cpu'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    topStat: '${(metrics?.cpuPercent ?? 0.0).round()}%',
+                    label: 'CPU',
+                    sortField: ProcessSortField.cpu,
                   ),
-                ),
-              ),
-              Expanded(
-                flex: 2,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => provider.setSort(ProcessSortField.vram),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Text('VRAM', style: _headerStyle(skin)),
-                      _sortIcon(provider, ProcessSortField.vram),
-                    ],
+                if (provider.isProcessColumnVisible('memory'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    topStat: '${(metrics?.memoryPercent ?? 0.0).round()}%',
+                    label: 'Memory',
+                    sortField: ProcessSortField.memory,
                   ),
-                ),
-              ),
-              Expanded(
-                flex: 2,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => provider.setSort(ProcessSortField.gpu),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Text('GPU %', style: _headerStyle(skin)),
-                      _sortIcon(provider, ProcessSortField.gpu),
-                    ],
+                if (provider.isProcessColumnVisible('disk'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    topStat: '${(metrics?.diskPercent ?? 0.0).round()}%',
+                    label: 'Disk',
+                    sortField: ProcessSortField.disk,
                   ),
-                ),
-              ),
-              Expanded(
-                flex: 2,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Text('Priority', style: _headerStyle(skin)),
-                  ],
-                ),
-              ),
-            ],
+                if (provider.isProcessColumnVisible('network'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    topStat: '${(metrics?.networkPercent ?? 0.0).round()}%',
+                    label: 'Network',
+                    sortField: ProcessSortField.network,
+                  ),
+                if (provider.isProcessColumnVisible('power'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    label: 'Power usage',
+                    sortField: ProcessSortField.powerUsage,
+                    alignLeft: true,
+                  ),
+                if (provider.isProcessColumnVisible('powerTrend'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    label: 'Power usage trend',
+                    sortField: ProcessSortField.powerUsageTrend,
+                    alignLeft: true,
+                  ),
+                if (provider.isProcessColumnVisible('vram'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    label: 'VRAM',
+                    sortField: ProcessSortField.vram,
+                  ),
+                if (provider.isProcessColumnVisible('gpu'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    topStat: '${activeGpuUtil.round()}%',
+                    label: 'GPU',
+                    sortField: ProcessSortField.gpu,
+                  ),
+                if (provider.isProcessColumnVisible('priority'))
+                  _metricHeaderCell(
+                    provider: provider,
+                    skin: skin,
+                    flex: 2,
+                    label: 'Priority',
+                  ),
+              ],
+            ),
           ),
         ),
 
@@ -360,10 +444,11 @@ class ProcessesView extends StatelessWidget {
                 )
               : ListView.builder(
                   itemCount: processes.length,
-                  itemExtent: 36,
+                  itemExtent: 34,
                   itemBuilder: (context, index) {
                     final proc = processes[index];
                     final isSelected = proc.pid == selectedPid;
+                    final memRatio = totalMemBytes > 0 ? (proc.memoryBytes / totalMemBytes) : 0.0;
 
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
@@ -373,20 +458,25 @@ class ProcessesView extends StatelessWidget {
                         _showRowContextMenu(context, details.globalPosition, proc, provider);
                       },
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        padding: const EdgeInsets.only(left: 16, right: 8),
                         decoration: BoxDecoration(
                           color: isSelected
                               ? skin.textAccent.withValues(alpha: 0.22)
                               : (index.isEven
                                   ? skin.tileBackground.withValues(alpha: 0.35)
                                   : Colors.transparent),
-                          border: isSelected
-                              ? Border(
-                                  left: BorderSide(color: skin.textAccent, width: 3.0),
-                                )
-                              : null,
+                          border: Border(
+                            left: isSelected
+                                ? BorderSide(color: skin.textAccent, width: 3.0)
+                                : BorderSide.none,
+                            bottom: BorderSide(
+                              color: skin.tileStroke.withValues(alpha: 0.25),
+                              width: 0.5,
+                            ),
+                          ),
                         ),
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             // Icon + Name
                             Expanded(
@@ -416,79 +506,153 @@ class ProcessesView extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            // PID
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                proc.pid.toString(),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontFamily: 'Consolas',
-                                  color: isSelected ? skin.textPrimary : skin.textSecondary,
+                            // PID (optional)
+                            if (provider.isProcessColumnVisible('pid'))
+                              Expanded(
+                                flex: 2,
+                                child: Container(
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text(
+                                    proc.pid.toString(),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontFamily: 'Consolas',
+                                      color: isSelected ? skin.textPrimary : skin.textSecondary,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                            // CPU %
+                            if (provider.isProcessColumnVisible('cpu'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.formattedCpu,
+                                tier: _cpuHeatTier(proc.cpuPercent),
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                bold: proc.cpuPercent >= 15.0,
+                              ),
                             // Memory
-                            Expanded(
-                              flex: 3,
-                              child: Text(
-                                proc.formattedMemory,
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontFamily: 'Consolas',
-                                  fontWeight: FontWeight.w600,
-                                  color: isSelected ? skin.textAccent : skin.textPrimary,
+                            if (provider.isProcessColumnVisible('memory'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.formattedMemoryMB,
+                                tier: _memoryHeatTier(memRatio, proc.memoryBytes),
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                bold: memRatio >= 0.15,
+                              ),
+                            // Disk
+                            if (provider.isProcessColumnVisible('disk'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.formattedDisk,
+                                tier: _diskHeatTier(proc.diskMBs),
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                bold: proc.diskMBs >= 5.0,
+                              ),
+                            // Network
+                            if (provider.isProcessColumnVisible('network'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.formattedNetwork,
+                                tier: _networkHeatTier(proc.networkMbps),
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                bold: proc.networkMbps >= 5.0,
+                              ),
+                            // Power usage
+                            if (provider.isProcessColumnVisible('power'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.powerUsageLevel,
+                                tier: proc.powerUsageTier,
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                alignLeft: true,
+                                bold: proc.powerUsageTier >= 3,
+                              ),
+                            // Power usage trend
+                            if (provider.isProcessColumnVisible('powerTrend'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.powerUsageTrendLevel,
+                                tier: proc.powerUsageTrendTier,
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                alignLeft: true,
+                                bold: proc.powerUsageTrendTier >= 3,
+                              ),
+                            // VRAM (optional)
+                            if (provider.isProcessColumnVisible('vram'))
+                              Expanded(
+                                flex: 2,
+                                child: Container(
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text(
+                                    proc.gpuDedicatedBytes > 0 ? proc.formattedGpuVram : '-',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontFamily: 'Consolas',
+                                      color: proc.gpuDedicatedBytes > 0
+                                          ? skin.getChannel('gpu').accent
+                                          : skin.textSecondary,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                            // VRAM (WDDM Local Usage)
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                proc.gpuDedicatedBytes > 0 ? proc.formattedGpuVram : '-',
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontFamily: 'Consolas',
-                                  color: proc.gpuDedicatedBytes > 0
-                                      ? skin.getChannel('gpu').accent
-                                      : skin.textSecondary,
+                            // GPU % (optional)
+                            if (provider.isProcessColumnVisible('gpu'))
+                              _heatmapCell(
+                                flex: 2,
+                                text: proc.gpuPercent > 0 ? '${proc.gpuPercent.toStringAsFixed(1)}%' : '0%',
+                                tier: _cpuHeatTier(proc.gpuPercent),
+                                showHeatmap: showHeatmap && !isSelected,
+                                isLightSkin: isLightSkin,
+                                skin: skin,
+                                isSelected: isSelected,
+                                bold: proc.gpuPercent >= 15.0,
+                              ),
+                            // Priority (optional)
+                            if (provider.isProcessColumnVisible('priority'))
+                              Expanded(
+                                flex: 2,
+                                child: Container(
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text(
+                                    proc.priorityName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontFamily: 'Consolas',
+                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                      color: proc.priorityClass == PRIORITY_HIGH ||
+                                              proc.priorityClass == PRIORITY_REALTIME
+                                          ? Colors.warningPrimaryColor
+                                          : skin.textSecondary,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                            // GPU %
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                proc.gpuPercent > 0 ? '${proc.gpuPercent.toStringAsFixed(1)}%' : '-',
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontFamily: 'Consolas',
-                                  fontWeight: proc.gpuPercent > 5.0 ? FontWeight.bold : FontWeight.normal,
-                                  color: proc.gpuPercent > 5.0
-                                      ? skin.getChannel('gpu').accent
-                                      : skin.textSecondary,
-                                ),
-                              ),
-                            ),
-                            // Priority
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                proc.priorityName,
-                                textAlign: TextAlign.right,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontFamily: 'Consolas',
-                                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                  color: proc.priorityClass == PRIORITY_HIGH || proc.priorityClass == PRIORITY_REALTIME
-                                      ? Colors.warningPrimaryColor
-                                      : skin.textSecondary,
-                                ),
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -519,7 +683,7 @@ class ProcessesView extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Text(
-                  'RAM: ${selectedProc.formattedMemory}  |  VRAM: ${selectedProc.formattedGpuVram}  |  GPU: ${selectedProc.gpuPercent.toStringAsFixed(1)}%  |  Priority: ${selectedProc.priorityName}',
+                  'CPU: ${selectedProc.formattedCpu}  |  RAM: ${selectedProc.formattedMemoryMB}  |  Disk: ${selectedProc.formattedDisk}  |  Net: ${selectedProc.formattedNetwork}  |  Power: ${selectedProc.powerUsageLevel}  |  VRAM: ${selectedProc.formattedGpuVram}',
                   style: TextStyle(fontSize: 11, color: skin.textSecondary),
                 ),
                 if (selectedProc.gpuRuntimes.isNotEmpty) ...[
@@ -946,6 +1110,213 @@ class ProcessesView extends StatelessWidget {
         );
       },
     );
+  }
+
+  MenuFlyoutItem _columnToggleItem(String label, String key, TaskManProvider provider) {
+    final visible = provider.isProcessColumnVisible(key);
+    return MenuFlyoutItem(
+      leading: Icon(
+        visible ? FluentIcons.checkbox_composite : FluentIcons.checkbox,
+        size: 12,
+      ),
+      text: Text(label),
+      onPressed: () => provider.toggleProcessColumn(key),
+    );
+  }
+
+  Widget _metricHeaderCell({
+    required TaskManProvider provider,
+    required dynamic skin,
+    required int flex,
+    required String label,
+    String? topStat,
+    ProcessSortField? sortField,
+    bool alignLeft = false,
+  }) {
+    final isSorted = sortField != null && provider.sortField == sortField;
+    return Expanded(
+      flex: flex,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: sortField != null ? () => provider.setSort(sortField) : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(
+                color: skin.tileStroke.withValues(alpha: 0.55),
+                width: 0.75,
+              ),
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: alignLeft ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+            children: [
+              if (topStat != null)
+                Row(
+                  mainAxisAlignment: alignLeft ? MainAxisAlignment.start : MainAxisAlignment.end,
+                  children: [
+                    if (isSorted)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: Icon(
+                          provider.sortAscending
+                              ? FluentIcons.chevron_up_small
+                              : FluentIcons.chevron_down_small,
+                          size: 10,
+                          color: skin.textAccent,
+                        ),
+                      ),
+                    Text(
+                      topStat,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: 'Consolas',
+                        color: skin.textPrimary,
+                      ),
+                    ),
+                  ],
+                )
+              else if (isSorted)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Icon(
+                    provider.sortAscending
+                        ? FluentIcons.chevron_up_small
+                        : FluentIcons.chevron_down_small,
+                    size: 10,
+                    color: skin.textAccent,
+                  ),
+                ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: isSorted ? FontWeight.bold : FontWeight.w500,
+                  color: isSorted ? skin.textAccent : skin.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _heatmapCell({
+    required int flex,
+    required String text,
+    required int tier,
+    required bool showHeatmap,
+    required bool isLightSkin,
+    required dynamic skin,
+    required bool isSelected,
+    bool alignLeft = false,
+    bool bold = false,
+  }) {
+    final bgColor = showHeatmap ? _heatmapBgColor(tier, isLightSkin) : Colors.transparent;
+    final textColor = isSelected
+        ? skin.textAccent
+        : (showHeatmap && tier >= 4
+            ? (isLightSkin ? const Color(0xFF1A1A1A) : Colors.white)
+            : skin.textPrimary);
+
+    return Expanded(
+      flex: flex,
+      child: Container(
+        alignment: alignLeft ? Alignment.centerLeft : Alignment.centerRight,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: bgColor,
+          border: Border(
+            left: BorderSide(
+              color: skin.tileStroke.withValues(alpha: 0.35),
+              width: 0.75,
+            ),
+          ),
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: alignLeft ? TextAlign.left : TextAlign.right,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontFamily: alignLeft ? null : 'Consolas',
+            fontWeight: (bold || isSelected) ? FontWeight.w600 : FontWeight.normal,
+            color: textColor,
+          ),
+        ),
+      ),
+    );
+  }
+
+  int _cpuHeatTier(double pct) {
+    if (pct >= 40.0) return 4;
+    if (pct >= 15.0) return 3;
+    if (pct >= 4.0) return 2;
+    if (pct >= 0.3) return 1;
+    return 0;
+  }
+
+  int _memoryHeatTier(double ratio, int bytes) {
+    if (ratio >= 0.25 || bytes >= 4 * 1024 * 1024 * 1024) return 3;
+    if (ratio >= 0.08 || bytes >= 1024 * 1024 * 1024) return 2;
+    if (ratio >= 0.015 || bytes >= 150 * 1024 * 1024) return 1;
+    return 0;
+  }
+
+  int _diskHeatTier(double mbs) {
+    if (mbs >= 30.0) return 4;
+    if (mbs >= 10.0) return 3;
+    if (mbs >= 1.5) return 2;
+    if (mbs >= 0.05) return 1;
+    return 0;
+  }
+
+  int _networkHeatTier(double mbps) {
+    if (mbps >= 50.0) return 4;
+    if (mbps >= 15.0) return 3;
+    if (mbps >= 2.0) return 2;
+    if (mbps >= 0.05) return 1;
+    return 0;
+  }
+
+  Color _heatmapBgColor(int tier, bool isLightSkin) {
+    if (isLightSkin) {
+      switch (tier) {
+        case 4:
+          return const Color(0xFFF06030);
+        case 3:
+          return const Color(0xFFFFB74D);
+        case 2:
+          return const Color(0xFFFFD97D);
+        case 1:
+          return const Color(0xFFFFEBB3);
+        default:
+          return const Color(0xFFFFF6D6);
+      }
+    } else {
+      switch (tier) {
+        case 4:
+          return const Color(0xFFE65100).withValues(alpha: 0.65);
+        case 3:
+          return const Color(0xFFFF8F00).withValues(alpha: 0.42);
+        case 2:
+          return const Color(0xFFFFB300).withValues(alpha: 0.26);
+        case 1:
+          return const Color(0xFFFFD54F).withValues(alpha: 0.14);
+        default:
+          return const Color(0xFFFFF3C4).withValues(alpha: 0.06);
+      }
+    }
   }
 
   TextStyle _headerStyle(dynamic skin) {

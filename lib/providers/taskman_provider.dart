@@ -12,7 +12,12 @@ import '../services/system_telemetry_service.dart';
 enum ProcessSortField {
   name,
   pid,
+  cpu,
   memory,
+  disk,
+  network,
+  powerUsage,
+  powerUsageTrend,
   threads,
   gpu,
   vram,
@@ -118,6 +123,38 @@ class TaskManProvider extends ChangeNotifier {
   ProcessSortField get sortField => _sortField;
 
   bool _sortAscending = false;
+
+  // Visible columns in Processes tab (Windows Task Manager style defaults)
+  final Set<String> _visibleProcessColumns = {
+    'cpu',
+    'memory',
+    'disk',
+    'network',
+    'power',
+    'powerTrend',
+  };
+  Set<String> get visibleProcessColumns => _visibleProcessColumns;
+
+  bool _showProcessHeatmap = true;
+  bool get showProcessHeatmap => _showProcessHeatmap;
+
+  bool isProcessColumnVisible(String key) => _visibleProcessColumns.contains(key);
+
+  void toggleProcessColumn(String key) {
+    if (_visibleProcessColumns.contains(key)) {
+      if (_visibleProcessColumns.length > 1) {
+        _visibleProcessColumns.remove(key);
+      }
+    } else {
+      _visibleProcessColumns.add(key);
+    }
+    notifyListeners();
+  }
+
+  void toggleProcessHeatmap() {
+    _showProcessHeatmap = !_showProcessHeatmap;
+    notifyListeners();
+  }
   bool get sortAscending => _sortAscending;
 
   int? _selectedPid;
@@ -508,8 +545,23 @@ class TaskManProvider extends ChangeNotifier {
         case ProcessSortField.pid:
           cmp = a.pid.compareTo(b.pid);
           break;
+        case ProcessSortField.cpu:
+          cmp = a.cpuPercent.compareTo(b.cpuPercent);
+          break;
         case ProcessSortField.memory:
           cmp = a.memoryBytes.compareTo(b.memoryBytes);
+          break;
+        case ProcessSortField.disk:
+          cmp = a.diskMBs.compareTo(b.diskMBs);
+          break;
+        case ProcessSortField.network:
+          cmp = a.networkMbps.compareTo(b.networkMbps);
+          break;
+        case ProcessSortField.powerUsage:
+          cmp = a.powerUsageScore.compareTo(b.powerUsageScore);
+          break;
+        case ProcessSortField.powerUsageTrend:
+          cmp = a.powerUsageTrendScore.compareTo(b.powerUsageTrendScore);
           break;
         case ProcessSortField.threads:
           cmp = a.threadCount.compareTo(b.threadCount);

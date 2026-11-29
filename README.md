@@ -6,7 +6,7 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20(x64)-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://microsoft.com)
 [![Engine](https://img.shields.io/badge/Engine-Flutter%20Desktop%20%2B%20Win32%20FFI-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
-[![Status](https://img.shields.io/badge/Tests-27%2F27%20Passing%20(100%25)-00E676?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/sakfi/TaskMan-Ultimate/actions)
+[![Status](https://img.shields.io/badge/Tests-29%2F29%20Passing%20(100%25)-00E676?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/sakfi/TaskMan-Ultimate/actions)
 [![Analysis](https://img.shields.io/badge/Analyzer-0%20Issues-brightgreen?style=for-the-badge&logo=dart)](https://github.com/sakfi/TaskMan-Ultimate)
 [![Release](https://img.shields.io/github/v/release/sakfi/TaskMan-Ultimate?style=for-the-badge&logo=github&color=9C27B0&label=Release)](https://github.com/sakfi/TaskMan-Ultimate/releases/latest)
 [![License](https://img.shields.io/badge/License-MIT-FFB300?style=for-the-badge)](https://github.com/sakfi/TaskMan-Ultimate/blob/main/LICENSE)
@@ -251,13 +251,13 @@ TaskMan Ultimate includes a fully automated GitHub Actions pipeline (`.github/wo
 
 TaskMan Ultimate maintains 100% test pass rates and zero analyzer issues:
 
-* **27 / 27 Unit and Widget Tests Passing**: Validates WDDM PDH/DXGI GPU parsing, GGUF header & LLM log probing, snapshot diffing, skin parsing, state providers, anomaly alerts, sorting/filtering, and UI components.
+* **29 / 29 Unit and Widget Tests Passing**: Validates WDDM PDH/DXGI GPU parsing, GGUF header & LLM log probing, snapshot diffing, Processes heatmap/power columns, NVML fan telemetry, skin parsing, state providers, anomaly alerts, sorting/filtering, and UI components.
 * **0 Analysis Issues**: Clean output with `dart analyze`.
 * **Zero Memory / Handle Leaks**: Proper disposal of telemetry stream subscriptions and Win32 handles.
 
 ```powershell
 flutter test
-# Output: All tests passed! (27/27)
+# Output: All tests passed! (29/29)
 
 dart analyze
 # Output: No issues found!

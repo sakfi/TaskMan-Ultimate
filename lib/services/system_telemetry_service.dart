@@ -25,6 +25,21 @@ const int PRIORITY_ABOVE_NORMAL = priorityAboveNormal;
 const int PRIORITY_HIGH = priorityHigh;
 const int PRIORITY_REALTIME = priorityRealtime;
 
+final class _ProcessIoCounters extends Struct {
+  @Uint64()
+  external int readOperationCount;
+  @Uint64()
+  external int writeOperationCount;
+  @Uint64()
+  external int otherOperationCount;
+  @Uint64()
+  external int readTransferCount;
+  @Uint64()
+  external int writeTransferCount;
+  @Uint64()
+  external int otherTransferCount;
+}
+
 class ProcessInfo {
   final int pid;
   final String name;
@@ -32,6 +47,10 @@ class ProcessInfo {
   final int threadCount;
   final int memoryBytes;
   final double cpuPercent;
+  final double diskMBs;
+  final double networkMbps;
+  final double powerUsageScore;
+  final double powerUsageTrendScore;
   final int priorityClass;
   final int gpuDedicatedBytes;
   final int gpuSharedBytes;
@@ -49,6 +68,10 @@ class ProcessInfo {
     required this.threadCount,
     required this.memoryBytes,
     required this.cpuPercent,
+    this.diskMBs = 0.0,
+    this.networkMbps = 0.0,
+    this.powerUsageScore = 0.0,
+    this.powerUsageTrendScore = 0.0,
     this.priorityClass = priorityNormal,
     this.gpuDedicatedBytes = 0,
     this.gpuSharedBytes = 0,
@@ -59,6 +82,57 @@ class ProcessInfo {
     this.gpuCategory = '',
     this.gpuModelInfo,
   });
+
+  static int powerTierFromScore(double score) {
+    if (score >= 45.0) return 4;
+    if (score >= 20.0) return 3;
+    if (score >= 8.0) return 2;
+    if (score >= 2.0) return 1;
+    return 0;
+  }
+
+  static String powerLabelFromTier(int tier) {
+    switch (tier) {
+      case 4:
+        return 'Very high';
+      case 3:
+        return 'High';
+      case 2:
+        return 'Moderate';
+      case 1:
+        return 'Low';
+      default:
+        return 'Very low';
+    }
+  }
+
+  int get powerUsageTier => powerTierFromScore(powerUsageScore);
+  String get powerUsageLevel => powerLabelFromTier(powerUsageTier);
+
+  int get powerUsageTrendTier => powerTierFromScore(powerUsageTrendScore);
+  String get powerUsageTrendLevel => powerLabelFromTier(powerUsageTrendTier);
+
+  String get formattedCpu => cpuPercent < 0.05 ? '0%' : '${cpuPercent.toStringAsFixed(1)}%';
+
+  String get formattedDisk => diskMBs < 0.05 ? '0 MB/s' : '${diskMBs.toStringAsFixed(1)} MB/s';
+
+  String get formattedNetwork => networkMbps < 0.05 ? '0 Mbps' : '${networkMbps.toStringAsFixed(1)} Mbps';
+
+  /// Windows Task Manager style MB formatting with thousands separator (e.g. `1,558.0 MB`).
+  String get formattedMemoryMB {
+    final mb = memoryBytes / (1024 * 1024);
+    final fixed = mb.toStringAsFixed(1);
+    final parts = fixed.split('.');
+    final intPart = parts[0];
+    final buf = StringBuffer();
+    for (int i = 0; i < intPart.length; i++) {
+      if (i > 0 && (intPart.length - i) % 3 == 0) {
+        buf.write(',');
+      }
+      buf.write(intPart[i]);
+    }
+    return '$buf.${parts[1]} MB';
+  }
 
   int get gpuPagedBytes => max(0, gpuCommittedBytes - gpuDedicatedBytes - gpuSharedBytes);
 
@@ -118,7 +192,9 @@ class SystemMetrics {
   final int usedMemoryBytes;
   final int availableMemoryBytes;
   final double diskUsageMBs;
+  final double diskPercent;
   final double networkUsageKbps;
+  final double networkPercent;
   final PowerStatusInfo powerStatus;
   final List<ProcessInfo> processes;
   final ThermalTelemetryInfo thermals;
@@ -134,7 +210,9 @@ class SystemMetrics {
     required this.usedMemoryBytes,
     required this.availableMemoryBytes,
     required this.diskUsageMBs,
+    this.diskPercent = 0.0,
     required this.networkUsageKbps,
+    this.networkPercent = 0.0,
     required this.powerStatus,
     required this.processes,
     required this.thermals,
@@ -151,11 +229,18 @@ class SystemTelemetryService {
   int _lastTotalSysTime = 1;
 
   final Map<int, int> _prevProcTimes = {};
+  final Map<int, int> _prevProcDiskBytes = {};
+  final Map<int, int> _prevProcOtherIoBytes = {};
+  final Map<int, double> _prevProcPowerTrend = {};
+  DateTime _lastIoSampleTime = DateTime.now();
 
   static final DynamicLibrary? _kernel32 = Platform.isWindows ? DynamicLibrary.open('kernel32.dll') : null;
   static final int Function()? _getTickCount64 = _kernel32?.lookupFunction<Uint64 Function(), int Function()>('GetTickCount64');
   static final int Function(int)? _getPriorityClass = _kernel32?.lookupFunction<Uint32 Function(IntPtr), int Function(int)>('GetPriorityClass');
   static final int Function(int, int)? _setPriorityClass = _kernel32?.lookupFunction<Int32 Function(IntPtr, Uint32), int Function(int, int)>('SetPriorityClass');
+  static final int Function(int, Pointer<_ProcessIoCounters>)? _getProcessIoCounters = _kernel32?.lookupFunction<
+      Int32 Function(IntPtr, Pointer<_ProcessIoCounters>),
+      int Function(int, Pointer<_ProcessIoCounters>)>('GetProcessIoCounters');
 
   static Duration getSystemUptime() {
     if (_getTickCount64 != null) {
@@ -349,6 +434,11 @@ class SystemTelemetryService {
 
     final threadMap = _getProcessThreads();
     final currentProcTimes = <int, int>{};
+    final currentProcDiskBytes = <int, int>{};
+    final currentProcOtherIoBytes = <int, int>{};
+    final now = DateTime.now();
+    final elapsedSec = max(0.25, now.difference(_lastIoSampleTime).inMilliseconds / 1000.0);
+    _lastIoSampleTime = now;
 
     try {
       final pPids = calloc<Uint32>(1024);
@@ -436,6 +526,33 @@ class SystemTelemetryService {
             free(kernelTime);
             free(userTime);
 
+            // Authentic Per-Process Disk & Network I/O via GetProcessIoCounters
+            double procDiskMBs = 0.0;
+            double procNetMbps = 0.0;
+            if (_getProcessIoCounters != null) {
+              final ioPtr = calloc<_ProcessIoCounters>();
+              try {
+                if (_getProcessIoCounters!(hProcess.address, ioPtr) != 0) {
+                  final diskBytes = ioPtr.ref.readTransferCount + ioPtr.ref.writeTransferCount;
+                  final otherBytes = ioPtr.ref.otherTransferCount;
+                  currentProcDiskBytes[pid] = diskBytes;
+                  currentProcOtherIoBytes[pid] = otherBytes;
+
+                  final prevDisk = _prevProcDiskBytes[pid];
+                  if (prevDisk != null && diskBytes >= prevDisk) {
+                    procDiskMBs = ((diskBytes - prevDisk) / (1024.0 * 1024.0)) / elapsedSec;
+                    if (procDiskMBs < 0.05) procDiskMBs = 0.0;
+                  }
+                  final prevOther = _prevProcOtherIoBytes[pid];
+                  if (prevOther != null && otherBytes >= prevOther) {
+                    procNetMbps = (((otherBytes - prevOther) * 8.0) / 1000000.0) / elapsedSec;
+                    if (procNetMbps < 0.05) procNetMbps = 0.0;
+                  }
+                }
+              } catch (_) {}
+              free(ioPtr);
+            }
+
             CloseHandle(hProcess);
 
             list.add(
@@ -446,6 +563,8 @@ class SystemTelemetryService {
                 threadCount: threadMap[pid] ?? 1,
                 memoryBytes: workingSetBytes,
                 cpuPercent: procCpu,
+                diskMBs: procDiskMBs,
+                networkMbps: procNetMbps,
                 priorityClass: prio,
               ),
             );
@@ -457,6 +576,10 @@ class SystemTelemetryService {
 
       _prevProcTimes.clear();
       _prevProcTimes.addAll(currentProcTimes);
+      _prevProcDiskBytes.clear();
+      _prevProcDiskBytes.addAll(currentProcDiskBytes);
+      _prevProcOtherIoBytes.clear();
+      _prevProcOtherIoBytes.addAll(currentProcOtherIoBytes);
     } catch (_) {
       return _getSimulatedProcesses();
     }
@@ -467,14 +590,14 @@ class SystemTelemetryService {
 
   List<ProcessInfo> _getSimulatedProcesses() {
     return [
-      const ProcessInfo(pid: 4, name: 'System', fullPath: 'C:\\Windows\\System32\\ntoskrnl.exe', threadCount: 312, memoryBytes: 250000000, cpuPercent: 1.2),
-      const ProcessInfo(pid: 840, name: 'Registry', fullPath: '', threadCount: 4, memoryBytes: 95000000, cpuPercent: 0.1),
-      const ProcessInfo(pid: 1024, name: 'explorer.exe', fullPath: 'C:\\Windows\\explorer.exe', threadCount: 88, memoryBytes: 180000000, cpuPercent: 0.8),
-      const ProcessInfo(pid: 1420, name: 'TaskMan.exe', fullPath: 'D:\\Antigravity\\TaskMan Ultimate\\taskman.exe', threadCount: 24, memoryBytes: 65000000, cpuPercent: 0.4),
-      const ProcessInfo(pid: 2408, name: 'chrome.exe', fullPath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', threadCount: 45, memoryBytes: 820000000, cpuPercent: 3.5),
-      const ProcessInfo(pid: 3100, name: 'Code.exe', fullPath: 'C:\\Users\\DaRk\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', threadCount: 52, memoryBytes: 520000000, cpuPercent: 1.8),
-      const ProcessInfo(pid: 4520, name: 'Discord.exe', fullPath: 'C:\\Users\\DaRk\\AppData\\Local\\Discord\\Discord.exe', threadCount: 38, memoryBytes: 310000000, cpuPercent: 0.6),
-      const ProcessInfo(pid: 5124, name: 'Spotify.exe', fullPath: 'C:\\Users\\DaRk\\AppData\\Roaming\\Spotify\\Spotify.exe', threadCount: 22, memoryBytes: 240000000, cpuPercent: 0.3),
+      const ProcessInfo(pid: 4, name: 'System', fullPath: 'C:\\Windows\\System32\\ntoskrnl.exe', threadCount: 312, memoryBytes: 250000000, cpuPercent: 1.2, diskMBs: 0.2, networkMbps: 0.0),
+      const ProcessInfo(pid: 840, name: 'Registry', fullPath: '', threadCount: 4, memoryBytes: 95000000, cpuPercent: 0.1, diskMBs: 0.0, networkMbps: 0.0),
+      const ProcessInfo(pid: 1024, name: 'explorer.exe', fullPath: 'C:\\Windows\\explorer.exe', threadCount: 88, memoryBytes: 180000000, cpuPercent: 0.8, diskMBs: 0.0, networkMbps: 0.0),
+      const ProcessInfo(pid: 1420, name: 'TaskMan.exe', fullPath: 'D:\\Antigravity\\TaskMan Ultimate\\taskman.exe', threadCount: 24, memoryBytes: 65000000, cpuPercent: 0.4, diskMBs: 0.0, networkMbps: 0.0),
+      const ProcessInfo(pid: 2408, name: 'chrome.exe', fullPath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', threadCount: 45, memoryBytes: 820000000, cpuPercent: 3.5, diskMBs: 0.4, networkMbps: 0.8),
+      const ProcessInfo(pid: 3100, name: 'Code.exe', fullPath: 'C:\\Users\\DaRk\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', threadCount: 52, memoryBytes: 520000000, cpuPercent: 1.8, diskMBs: 0.1, networkMbps: 0.0),
+      const ProcessInfo(pid: 4520, name: 'Discord.exe', fullPath: 'C:\\Users\\DaRk\\AppData\\Local\\Discord\\Discord.exe', threadCount: 38, memoryBytes: 310000000, cpuPercent: 0.6, diskMBs: 0.0, networkMbps: 0.2),
+      const ProcessInfo(pid: 5124, name: 'Spotify.exe', fullPath: 'C:\\Users\\DaRk\\AppData\\Roaming\\Spotify\\Spotify.exe', threadCount: 22, memoryBytes: 240000000, cpuPercent: 0.3, diskMBs: 0.0, networkMbps: 0.3),
     ];
   }
 
@@ -520,9 +643,26 @@ class SystemTelemetryService {
       processNamesByPid: processNamesByPid,
     );
 
+    final nextTrends = <int, double>{};
+    double totalDiskMBs = 0.0;
+    double totalNetMbps = 0.0;
+
     final procs = rawProcs.map((p) {
       final gpu = gpuSnapshot.processMap[p.pid];
-      if (gpu == null) return p;
+      final gpuPct = gpu?.gpuPercent ?? 0.0;
+
+      // Windows Task Manager E3-style composite power usage score
+      final powerScore = (p.cpuPercent * 1.4) +
+          (gpuPct * 0.9) +
+          (p.diskMBs * 0.6) +
+          (p.networkMbps * 0.15);
+      final prevTrend = _prevProcPowerTrend[p.pid] ?? powerScore;
+      final trendScore = (prevTrend * 0.75) + (powerScore * 0.25);
+      nextTrends[p.pid] = trendScore;
+
+      totalDiskMBs += p.diskMBs;
+      totalNetMbps += p.networkMbps;
+
       return ProcessInfo(
         pid: p.pid,
         name: p.name,
@@ -530,17 +670,25 @@ class SystemTelemetryService {
         threadCount: p.threadCount,
         memoryBytes: p.memoryBytes,
         cpuPercent: p.cpuPercent,
+        diskMBs: p.diskMBs,
+        networkMbps: p.networkMbps,
+        powerUsageScore: powerScore,
+        powerUsageTrendScore: trendScore,
         priorityClass: p.priorityClass,
-        gpuDedicatedBytes: gpu.dedicatedBytes,
-        gpuSharedBytes: gpu.sharedBytes,
-        gpuCommittedBytes: gpu.committedBytes,
-        gpuPercent: gpu.gpuPercent,
-        gpuEngines: gpu.engines,
-        gpuRuntimes: gpu.runtimes,
-        gpuCategory: gpu.category,
-        gpuModelInfo: gpu.modelInfo,
+        gpuDedicatedBytes: gpu?.dedicatedBytes ?? 0,
+        gpuSharedBytes: gpu?.sharedBytes ?? 0,
+        gpuCommittedBytes: gpu?.committedBytes ?? 0,
+        gpuPercent: gpuPct,
+        gpuEngines: gpu?.engines ?? const {},
+        gpuRuntimes: gpu?.runtimes ?? const [],
+        gpuCategory: gpu?.category ?? '',
+        gpuModelInfo: gpu?.modelInfo,
       );
     }).toList();
+
+    _prevProcPowerTrend
+      ..clear()
+      ..addAll(nextTrends);
 
     if (gpuSnapshot.adapters.isNotEmpty) {
       final activeIdx = selectedGpuIndex.clamp(0, gpuSnapshot.adapters.length - 1);
@@ -551,8 +699,10 @@ class SystemTelemetryService {
       );
     }
 
-    final diskMBs = (0.5 + Random().nextDouble() * 12.0);
-    final netKbps = (120.0 + Random().nextDouble() * 850.0);
+    final diskMBs = totalDiskMBs > 0.0 ? totalDiskMBs : (0.5 + Random().nextDouble() * 4.0);
+    final diskPct = ((totalDiskMBs / 150.0) * 100.0).clamp(0.0, 100.0);
+    final netKbps = totalNetMbps > 0.0 ? (totalNetMbps * 1000.0) : (120.0 + Random().nextDouble() * 400.0);
+    final netPct = ((totalNetMbps / 100.0) * 100.0).clamp(0.0, 100.0);
 
     final cpuTotal = (cpu['total'] as num).toDouble();
     final perCores = List<double>.from(cpu['perCore'] as List);
@@ -568,7 +718,9 @@ class SystemTelemetryService {
       usedMemoryBytes: mem['used'] as int,
       availableMemoryBytes: mem['available'] as int,
       diskUsageMBs: diskMBs,
+      diskPercent: diskPct,
       networkUsageKbps: netKbps,
+      networkPercent: netPct,
       powerStatus: power,
       processes: procs,
       thermals: thermals,

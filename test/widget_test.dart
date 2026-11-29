@@ -5,6 +5,8 @@ import 'package:taskman_ultimate/main.dart';
 import 'package:taskman_ultimate/providers/taskman_provider.dart';
 import 'package:taskman_ultimate/views/about_view.dart';
 import 'package:taskman_ultimate/views/gpu_inspector_view.dart';
+import 'package:taskman_ultimate/views/processes_view.dart';
+import 'package:taskman_ultimate/views/thermals_view.dart';
 
 void main() {
   testWidgets('TaskManApp renders main navigation', (WidgetTester tester) async {
@@ -68,6 +70,66 @@ void main() {
     expect(find.text('GPU & AI Inspector'), findsOneWidget);
     expect(find.textContaining('DEDICATED VRAM:'), findsOneWidget);
     expect(find.text('WDDM MEMORY ACCOUNTING'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    provider.dispose();
+  });
+
+  testWidgets('ProcessesView renders CPU, Memory, Disk, Network, Power usage & trend columns', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final provider = TaskManProvider();
+    if (!provider.isPaused) provider.togglePause();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<TaskManProvider>.value(
+        value: provider,
+        child: const FluentApp(
+          home: ProcessesView(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('CPU'), findsOneWidget);
+    expect(find.text('Memory'), findsOneWidget);
+    expect(find.text('Disk'), findsOneWidget);
+    expect(find.text('Network'), findsOneWidget);
+    expect(find.text('Power usage'), findsOneWidget);
+    expect(find.text('Power usage trend'), findsOneWidget);
+    expect(find.text('Columns'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    provider.dispose();
+  });
+
+  testWidgets('ThermalsView renders GPU fan status and Cooling & Fan Speeds panel', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final provider = TaskManProvider();
+    if (!provider.isPaused) provider.togglePause();
+    await tester.pumpWidget(
+      ChangeNotifierProvider<TaskManProvider>.value(
+        value: provider,
+        child: const FluentApp(
+          home: ThermalsView(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Thermals & Sensors'), findsOneWidget);
+    expect(find.text('COOLING & FAN SPEEDS'), findsOneWidget);
+    expect(find.text('CPU Cooler Fan'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     provider.dispose();

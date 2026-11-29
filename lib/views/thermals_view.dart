@@ -2,6 +2,7 @@ import 'package:fluent_ui/fluent_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../providers/taskman_provider.dart';
+import '../services/thermal_telemetry_service.dart';
 import '../widgets/trace_graph.dart';
 
 class ThermalsView extends StatelessWidget {
@@ -26,7 +27,10 @@ class ThermalsView extends StatelessWidget {
     final gpuHotSpot = thermals?.gpuHotSpotTemperature ?? 51.0;
     final gpuWatts = thermals?.gpuPowerWatts ?? 22.0;
     final gpuFan = thermals?.gpuFanSpeedPercent ?? 0.0;
+    final gpuFanRpm = thermals?.gpuFanRpm ?? 0;
+    final gpuFanZeroRpm = thermals?.gpuFanZeroRpm ?? (gpuFan <= 0.0);
     final gpuUtil = thermals?.gpuUtilization ?? 0.0;
+    final fans = thermals?.fans ?? const <FanSensorInfo>[];
 
     final cpuModel = thermals?.cpuModel ?? 'CPU Processor';
     final gpuModel = thermals?.gpuModel ?? 'Dedicated GPU';
@@ -267,10 +271,15 @@ class ThermalsView extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              'Power: ${gpuWatts.toStringAsFixed(1)} W | Fan: ${gpuFan.toStringAsFixed(0)}% | Load: ${gpuUtil.toStringAsFixed(0)}%',
-                              style: TextStyle(color: skin.textSecondary, fontSize: 11),
+                            Flexible(
+                              child: Text(
+                                'Power: ${gpuWatts.toStringAsFixed(1)} W | Fan: ${gpuFanZeroRpm && gpuFan <= 0 ? '0% (Zero-RPM)' : '${gpuFan.toStringAsFixed(0)}%${gpuFanRpm > 0 ? ' ($gpuFanRpm RPM)' : ''}'} | Load: ${gpuUtil.toStringAsFixed(0)}%',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: skin.textSecondary, fontSize: 11),
+                              ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               gpuSensor,
                               style: TextStyle(color: skin.textSecondary, fontSize: 10.5),
@@ -285,6 +294,176 @@ class ThermalsView extends StatelessWidget {
             ),
 
             const SizedBox(height: 16),
+
+            // Cooling & Fan Speeds Grid (GPU Fans + CPU Cooler + Chassis / WMI Fans)
+            if (fans.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: skin.tileBackground,
+                  borderRadius: BorderRadius.circular(skin.cornerRadius),
+                  border: Border.all(color: skin.windowStroke),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(FluentIcons.sync, size: 15, color: Color(0xFF64D2FF)),
+                        const SizedBox(width: 8),
+                        Text(
+                          'COOLING & FAN SPEEDS',
+                          style: TextStyle(
+                            color: skin.textPrimary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12.5,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          '${fans.length} active channel${fans.length == 1 ? '' : 's'}',
+                          style: TextStyle(color: skin.textSecondary, fontSize: 11),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cols = constraints.maxWidth >= 900 ? 4 : (constraints.maxWidth >= 560 ? 2 : 1);
+                        return GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: cols,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 10,
+                            mainAxisExtent: 94,
+                          ),
+                          itemCount: fans.length,
+                          itemBuilder: (context, idx) {
+                            final fan = fans[idx];
+                            final accent = fan.category == 'GPU'
+                                ? const Color(0xFF00E676)
+                                : (fan.category == 'CPU'
+                                    ? const Color(0xFF64D2FF)
+                                    : (fan.category == 'AIO / Pump'
+                                        ? const Color(0xFFBB86FC)
+                                        : const Color(0xFFFFB74D)));
+                            final ratio = (fan.speedPercent / 100.0).clamp(0.0, 1.0);
+
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: skin.windowBackground.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: skin.tileStroke),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          fan.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: skin.textPrimary,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                        decoration: BoxDecoration(
+                                          color: accent.withValues(alpha: 0.16),
+                                          borderRadius: BorderRadius.circular(3),
+                                        ),
+                                        child: Text(
+                                          fan.category,
+                                          style: TextStyle(
+                                            color: accent,
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          fan.formattedRpm,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: fan.isZeroRpm ? skin.textSecondary : accent,
+                                            fontFamily: 'Consolas',
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${fan.speedPercent.toStringAsFixed(0)}%',
+                                        style: TextStyle(
+                                          color: skin.textPrimary,
+                                          fontFamily: 'Consolas',
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      LayoutBuilder(
+                                        builder: (ctx, c) => Container(
+                                          height: 4,
+                                          width: double.infinity,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFF1E232A),
+                                            borderRadius: BorderRadius.circular(2),
+                                          ),
+                                          alignment: Alignment.centerLeft,
+                                          child: Container(
+                                            width: c.maxWidth * ratio,
+                                            decoration: BoxDecoration(
+                                              color: accent,
+                                              borderRadius: BorderRadius.circular(2),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        fan.source,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(color: skin.textSecondary, fontSize: 9.5),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
 
             // 60-Second Real-Time Thermal History Trace Chart
             Container(
