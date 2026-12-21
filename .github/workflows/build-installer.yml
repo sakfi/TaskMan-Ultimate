@@ -41,9 +41,10 @@ jobs:
             $tag = "v2.0.1"
           }
 
-          # Clean numerical version for Windows binaries & Inno Setup
+          # Clean numerical version for Windows binaries & Inno Setup (ensure 3-part SemVer for Flutter --build-name)
           $cleanVersion = $tag.TrimStart('v').Trim()
           if (-not $cleanVersion) { $cleanVersion = "2.0.1" }
+          if ($cleanVersion -match '^\d+\.\d+$') { $cleanVersion = "$cleanVersion.0" }
 
           $setupBaseName = "TaskMan-Ultimate-Setup-$tag"
           $portableBaseName = "TaskMan-Ultimate-Portable-$tag"
