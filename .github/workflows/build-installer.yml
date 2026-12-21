@@ -102,6 +102,63 @@ jobs:
           $portablePath = "build\installer\${{ steps.release_info.outputs.portable_basename }}.zip"
           Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $portablePath -Force
 
+      - name: Extract Release Notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.release_info.outputs.tag }}"
+          $cleanVer = "${{ steps.release_info.outputs.clean_version }}"
+          $changelogPath = "CHANGELOG.md"
+          $outPath = "build\release_notes.md"
+          New-Item -ItemType Directory -Force -Path "build" | Out-Null
+
+          $bullets = @()
+          if (Test-Path $changelogPath) {
+            $content = Get-Content -Path $changelogPath -Raw -Encoding UTF8
+            $sections = [regex]::Split($content, '(?m)^##\s+') | Select-Object -Skip 1
+            $matched = $null
+            foreach ($sec in $sections) {
+              $firstLine = ($sec -split "`r?`n", 2)[0].Trim()
+              if ($firstLine -eq $tag -or $firstLine -eq "v$cleanVer" -or $firstLine -eq $cleanVer) {
+                $matched = $sec
+                break
+              }
+            }
+            if (-not $matched -and $sections.Count -gt 0) {
+              $matched = $sections[0]
+            }
+            if ($matched) {
+              $bodyLines = ($matched -split "`r?`n") | Select-Object -Skip 1 | Where-Object { $_.Trim() -ne '' }
+              foreach ($line in $bodyLines) {
+                $trimmed = $line.Trim()
+                if ($trimmed.StartsWith('- ') -or $trimmed.StartsWith('* ')) {
+                  $bullets += "• " + $trimmed.Substring(2).Trim()
+                } elseif ($trimmed.StartsWith('•')) {
+                  $bullets += $trimmed
+                } else {
+                  $bullets += "• " + $trimmed
+                }
+              }
+            }
+          }
+
+          if ($bullets.Count -eq 0) {
+            $bullets = @("• Release $tag of TaskMan Ultimate.")
+          }
+
+          $notes = @(
+            "## 📜 Changelog",
+            "",
+            "### This Release",
+            "",
+            '```text'
+          ) + $bullets + @(
+            '```'
+          )
+
+          Set-Content -Path $outPath -Value ($notes -join "`n") -Encoding UTF8
+          Write-Host "=== Extracted Release Notes ==="
+          Get-Content -Path $outPath
+
       - name: Upload GitHub Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -115,9 +172,10 @@ jobs:
         with:
           tag_name: ${{ steps.release_info.outputs.tag }}
           name: ${{ steps.release_info.outputs.title }}
+          body_path: build/release_notes.md
           files: |
             build/installer/${{ steps.release_info.outputs.setup_basename }}.exe
             build/installer/${{ steps.release_info.outputs.portable_basename }}.zip
-          generate_release_notes: true
+          generate_release_notes: false
           draft: false
           prerelease: false
