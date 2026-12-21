@@ -15,6 +15,7 @@ void showProcessContextMenu(
 ) {
   showDialog(
     context: context,
+    barrierDismissible: true,
     barrierColor: Colors.transparent,
     builder: (dialogContext) {
       final size = MediaQuery.of(dialogContext).size;
@@ -25,6 +26,14 @@ void showProcessContextMenu(
 
       return Stack(
         children: [
+          // Transparent full-screen backdrop so left-click or right-click outside dismisses immediately
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.pop(dialogContext),
+              onSecondaryTap: () => Navigator.pop(dialogContext),
+            ),
+          ),
           Positioned(
             left: left,
             top: top,
