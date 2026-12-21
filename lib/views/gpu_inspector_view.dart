@@ -5,6 +5,7 @@ import '../models/skin_theme.dart';
 import '../providers/taskman_provider.dart';
 import '../services/gpu_taskman_service.dart';
 import '../services/system_telemetry_service.dart';
+import '../widgets/process_context_menu.dart';
 import '../widgets/trace_graph.dart';
 
 class GpuInspectorView extends StatefulWidget {
@@ -410,6 +411,11 @@ class _GpuInspectorViewState extends State<GpuInspectorView> {
                                       return GestureDetector(
                                         behavior: HitTestBehavior.opaque,
                                         onTap: () => setState(() => _selectedPid = proc.pid),
+                                        onSecondaryTapDown: (details) {
+                                          setState(() => _selectedPid = proc.pid);
+                                          provider.selectPid(proc.pid);
+                                          showProcessContextMenu(context, details.globalPosition, proc, provider);
+                                        },
                                         child: Container(
                                           padding: const EdgeInsets.symmetric(horizontal: 12),
                                           decoration: BoxDecoration(

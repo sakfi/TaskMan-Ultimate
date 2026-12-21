@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models/skin_theme.dart';
 import '../providers/taskman_provider.dart';
+import '../services/app_updater_service.dart';
 import '../services/system_extended_service.dart';
 import '../widgets/taskman_logo_widget.dart';
 
@@ -18,11 +19,154 @@ class AboutView extends StatefulWidget {
 class _AboutViewState extends State<AboutView> {
   SystemHardwareInfo? _sysInfo;
   bool _loading = true;
+  bool _checkingUpdate = false;
 
   @override
   void initState() {
     super.initState();
     _loadHardwareInfo();
+  }
+
+  Future<void> _checkForUpdates() async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+
+    final release = await AppUpdaterService.instance.checkForUpdate();
+    if (!mounted) return;
+    setState(() => _checkingUpdate = false);
+
+    if (release == null) {
+      displayInfoBar(
+        context,
+        builder: (ctx, close) => InfoBar(
+          title: const Text('Update Check Failed'),
+          content: const Text('Could not reach GitHub Releases. Please check your internet connection.'),
+          severity: InfoBarSeverity.warning,
+          onClose: close,
+        ),
+      );
+      return;
+    }
+
+    if (!release.isNewer) {
+      displayInfoBar(
+        context,
+        builder: (ctx, close) => InfoBar(
+          title: const Text('You are up to date'),
+          content: Text(
+            'TaskMan Ultimate v${AppUpdaterService.currentVersion} is the latest release (GitHub latest: ${release.tagName}).',
+          ),
+          severity: InfoBarSeverity.success,
+          onClose: close,
+        ),
+      );
+      return;
+    }
+
+    _showUpdateDialog(release);
+  }
+
+  void _showUpdateDialog(ReleaseInfo release) {
+    bool isUpdating = false;
+    String statusText = '';
+    double? progress;
+    String? errorMsg;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => ContentDialog(
+          constraints: const BoxConstraints(maxWidth: 520),
+          title: Row(
+            children: [
+              const Icon(FluentIcons.cloud_download, size: 18),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Update Available: ${release.tagName}')),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Current: v${AppUpdaterService.currentVersion}  →  Latest: ${release.tagName}',
+                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12.5),
+              ),
+              const SizedBox(height: 10),
+              if (release.notes.isNotEmpty)
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 180),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      release.notes,
+                      style: const TextStyle(fontSize: 11.5, fontFamily: 'Consolas'),
+                    ),
+                  ),
+                ),
+              if (isUpdating) ...[
+                const SizedBox(height: 12),
+                Text(statusText, style: const TextStyle(fontSize: 12)),
+                const SizedBox(height: 6),
+                ProgressBar(value: progress != null ? progress! * 100.0 : null),
+              ],
+              if (errorMsg != null) ...[
+                const SizedBox(height: 10),
+                Text(errorMsg!, style: TextStyle(fontSize: 11.5, color: Colors.red)),
+              ],
+            ],
+          ),
+          actions: [
+            if (!isUpdating)
+              Button(
+                onPressed: () => Navigator.pop(dialogCtx),
+                child: const Text('Later'),
+              ),
+            if (!isUpdating)
+              Button(
+                onPressed: () => _openUrl(release.htmlUrl),
+                child: const Text('Open on GitHub'),
+              ),
+            FilledButton(
+              onPressed: (isUpdating || !release.hasDownloadableAsset)
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        isUpdating = true;
+                        errorMsg = null;
+                        statusText = 'Starting download...';
+                        progress = 0.0;
+                      });
+                      final err = await AppUpdaterService.instance.downloadAndInstallUpdate(
+                        release,
+                        onStatus: (s, p) {
+                          if (ctx.mounted) {
+                            setDialogState(() {
+                              statusText = s;
+                              progress = p;
+                            });
+                          }
+                        },
+                      );
+                      if (err != null && ctx.mounted) {
+                        setDialogState(() {
+                          isUpdating = false;
+                          errorMsg = err;
+                        });
+                      }
+                    },
+              child: Text(isUpdating ? 'Updating...' : 'Update Now'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _loadHardwareInfo() async {
@@ -108,6 +252,21 @@ class _AboutViewState extends State<AboutView> {
               ),
             ),
             const Spacer(),
+            Button(
+              onPressed: _checkingUpdate ? null : _checkForUpdates,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_checkingUpdate)
+                    const SizedBox(width: 12, height: 12, child: ProgressRing(strokeWidth: 2))
+                  else
+                    const Icon(FluentIcons.cloud_download, size: 14),
+                  const SizedBox(width: 6),
+                  Text(_checkingUpdate ? 'Checking...' : 'Check for Updates'),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
             FilledButton(
               child: const Row(
                 mainAxisSize: MainAxisSize.min,

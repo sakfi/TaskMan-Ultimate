@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../providers/taskman_provider.dart';
+import '../services/argus_process_service.dart';
+import '../services/system_telemetry_service.dart';
 
 class SettingsView extends StatefulWidget {
   const SettingsView({super.key});
@@ -430,6 +432,130 @@ class _SettingsViewState extends State<SettingsView> {
 
             const SizedBox(height: 18),
 
+            // Automatic Process Rules & Layout Preferences (Argus-inspired)
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: skin.tileBackground,
+                borderRadius: BorderRadius.circular(skin.cornerRadius),
+                border: Border.all(color: skin.windowStroke),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(FluentIcons.processing, size: 20, color: skin.textAccent),
+                      const SizedBox(width: 10),
+                      Text(
+                        'AUTOMATIC PROCESS RULES & LAYOUT',
+                        style: TextStyle(color: skin.textPrimary, fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 0.8),
+                      ),
+                      const Spacer(),
+                      FilledButton(
+                        onPressed: () => _showAddRuleDialog(context, provider),
+                        child: const Text('+ Add Rule', style: TextStyle(fontSize: 11.5)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Top Navigation Tabs', style: TextStyle(color: skin.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
+                            Text('Switch between Argus-style Top horizontal tabs and Left sidebar navigation.',
+                                style: TextStyle(color: skin.textSecondary, fontSize: 11.5)),
+                          ],
+                        ),
+                      ),
+                      ToggleSwitch(
+                        checked: provider.useTopNavigation,
+                        onChanged: (_) => provider.toggleTopNavigation(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Processes Overview Sparkline Band', style: TextStyle(color: skin.textPrimary, fontWeight: FontWeight.w600, fontSize: 13)),
+                            Text('Show the 5-card live CPU, Memory, Disk, Network, and GPU strip above the Processes list.',
+                                style: TextStyle(color: skin.textSecondary, fontSize: 11.5)),
+                          ],
+                        ),
+                      ),
+                      ToggleSwitch(
+                        checked: provider.showOverviewBand,
+                        onChanged: (_) => provider.toggleOverviewBand(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Divider(),
+                  const SizedBox(height: 10),
+                  if (provider.processRules.isEmpty)
+                    Text(
+                      'No automatic process rules yet. Click "+ Add Rule" or right-click any process in Processes to automatically enforce Priority and Efficiency Mode whenever it starts.',
+                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                    )
+                  else
+                    ...provider.processRules.map((rule) {
+                      final stat = provider.processRuleStats[rule.executableName.toLowerCase()];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: skin.windowBackground.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(color: skin.tileStroke),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      rule.executableName,
+                                      style: TextStyle(color: skin.textPrimary, fontWeight: FontWeight.bold, fontFamily: 'Consolas', fontSize: 12),
+                                    ),
+                                    Text(
+                                      'Priority: ${rule.priorityLabel}  ·  Efficiency: ${rule.efficiencyLabel}'
+                                      '${stat != null ? '  ·  Applied: ${stat.applied}${stat.failed > 0 ? ' (Denied: ${stat.failed})' : ''}' : ''}',
+                                      style: TextStyle(color: skin.textSecondary, fontSize: 11),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ToggleSwitch(
+                                checked: rule.enabled,
+                                onChanged: (v) => provider.addOrUpdateProcessRule(rule.copyWith(enabled: v)),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton(
+                                icon: Icon(FluentIcons.delete, size: 13, color: Colors.red),
+                                onPressed: () => provider.removeProcessRule(rule.executableName),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 18),
+
             // About TaskMan Ultimate
             Container(
               padding: const EdgeInsets.all(18),
@@ -469,7 +595,7 @@ class _SettingsViewState extends State<SettingsView> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          'Version 2.0.0 PRO (Release)',
+                          'Version 2.3.0 PRO (Release)',
                           style: TextStyle(color: skin.textAccent, fontWeight: FontWeight.bold, fontSize: 11),
                         ),
                       ),
@@ -479,6 +605,85 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showAddRuleDialog(BuildContext context, TaskManProvider provider) {
+    final exeController = TextEditingController();
+    int? selectedPriority = priorityBelowNormal;
+    bool? selectedEco = true;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (ctx, setState) => ContentDialog(
+          title: const Text('Add Automatic Process Rule'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Executable filename (case-insensitive):', style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 6),
+              TextBox(
+                controller: exeController,
+                placeholder: 'e.g. chrome.exe, HandBrake.exe',
+                autofocus: true,
+              ),
+              const SizedBox(height: 12),
+              const Text('Priority Class:', style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 6),
+              ComboBox<int?>(
+                value: selectedPriority,
+                isExpanded: true,
+                items: const [
+                  ComboBoxItem<int?>(value: null, child: Text('Keep current priority')),
+                  ComboBoxItem<int?>(value: priorityHigh, child: Text('High')),
+                  ComboBoxItem<int?>(value: priorityAboveNormal, child: Text('Above Normal')),
+                  ComboBoxItem<int?>(value: priorityNormal, child: Text('Normal')),
+                  ComboBoxItem<int?>(value: priorityBelowNormal, child: Text('Below Normal')),
+                  ComboBoxItem<int?>(value: priorityIdle, child: Text('Low (Idle)')),
+                ],
+                onChanged: (v) => setState(() => selectedPriority = v),
+              ),
+              const SizedBox(height: 12),
+              const Text('Efficiency Mode (EcoQoS):', style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 6),
+              ComboBox<bool?>(
+                value: selectedEco,
+                isExpanded: true,
+                items: const [
+                  ComboBoxItem<bool?>(value: null, child: Text('Keep unchanged')),
+                  ComboBoxItem<bool?>(value: true, child: Text('Turn On (EcoQoS)')),
+                  ComboBoxItem<bool?>(value: false, child: Text('Turn Off')),
+                ],
+                onChanged: (v) => setState(() => selectedEco = v),
+              ),
+            ],
+          ),
+          actions: [
+            Button(
+              onPressed: () => Navigator.pop(dialogCtx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                final exe = exeController.text.trim();
+                Navigator.pop(dialogCtx);
+                if (exe.isNotEmpty) {
+                  provider.addOrUpdateProcessRule(
+                    ProcessRule(
+                      executableName: exe,
+                      priorityClass: selectedPriority,
+                      efficiencyMode: selectedEco,
+                    ),
+                  );
+                }
+              },
+              child: const Text('Save Rule'),
             ),
           ],
         ),

@@ -1091,13 +1091,135 @@ class SystemExtendedService {
     return {'status': 'Unknown', 'signer': 'Unable to verify'};
   }
 
-  /// Searches processes currently locking or holding a module on target path
+  /// Queries Windows Restart Manager (`rstrtmgr.dll`) for processes holding open handles
+  /// to [filePaths]. Works for documents, spreadsheets, media, and locked executables.
+  List<Map<String, dynamic>> _queryRestartManagerLocks(List<String> filePaths) {
+    if (!Platform.isWindows || filePaths.isEmpty) return const [];
+    final results = <Map<String, dynamic>>[];
+    try {
+      final rstrtmgr = DynamicLibrary.open('rstrtmgr.dll');
+      final rmStartSession = rstrtmgr.lookupFunction<
+          Uint32 Function(Pointer<Uint32>, Uint32, Pointer<Utf16>),
+          int Function(Pointer<Uint32>, int, Pointer<Utf16>)>('RmStartSession');
+      final rmRegisterResources = rstrtmgr.lookupFunction<
+          Uint32 Function(Uint32, Uint32, Pointer<Pointer<Utf16>>, Uint32, Pointer<Void>, Uint32, Pointer<Void>),
+          int Function(int, int, Pointer<Pointer<Utf16>>, int, Pointer<Void>, int, Pointer<Void>)>('RmRegisterResources');
+      final rmGetList = rstrtmgr.lookupFunction<
+          Uint32 Function(Uint32, Pointer<Uint32>, Pointer<Uint32>, Pointer<Uint8>, Pointer<Uint32>),
+          int Function(int, Pointer<Uint32>, Pointer<Uint32>, Pointer<Uint8>, Pointer<Uint32>)>('RmGetList');
+      final rmEndSession = rstrtmgr.lookupFunction<Uint32 Function(Uint32), int Function(int)>('RmEndSession');
+
+      final sessionHandle = calloc<Uint32>();
+      final sessionKey = calloc<Uint16>(64).cast<Utf16>();
+      try {
+        if (rmStartSession(sessionHandle, 0, sessionKey) != 0) return results;
+        final handle = sessionHandle.value;
+        try {
+          final pathPtrs = calloc<Pointer<Utf16>>(filePaths.length);
+          final allocated = <Pointer<Utf16>>[];
+          try {
+            for (int i = 0; i < filePaths.length; i++) {
+              final p = filePaths[i].toNativeUtf16();
+              allocated.add(p);
+              pathPtrs[i] = p;
+            }
+            if (rmRegisterResources(handle, filePaths.length, pathPtrs, 0, nullptr, 0, nullptr) != 0) {
+              return results;
+            }
+          } finally {
+            for (final p in allocated) {
+              calloc.free(p);
+            }
+            calloc.free(pathPtrs);
+          }
+
+          final needed = calloc<Uint32>();
+          final count = calloc<Uint32>();
+          final reasons = calloc<Uint32>();
+          try {
+            // sizeof(RM_PROCESS_INFO) on 64-bit Windows = 668 bytes:
+            //   RM_UNIQUE_PROCESS (dwProcessId: 4, ProcessStartTime: 8) = 12 bytes
+            //   strAppName[256] (WCHAR) = 512 bytes (offset 12)
+            //   strServiceShortName[64] (WCHAR) = 128 bytes (offset 524)
+            //   ApplicationType (4) + AppStatus (4) + TSSessionId (4) + bRestartable (4) = 16 bytes
+            const rmProcInfoSize = 668;
+            final res1 = rmGetList(handle, needed, count, nullptr, reasons);
+            if (res1 == 234 /* ERROR_MORE_DATA */ && needed.value > 0) {
+              final n = needed.value;
+              count.value = n;
+              final buf = calloc<Uint8>(n * rmProcInfoSize);
+              try {
+                if (rmGetList(handle, needed, count, buf, reasons) == 0) {
+                  final actual = count.value;
+                  for (int i = 0; i < actual; i++) {
+                    final base = buf + (i * rmProcInfoSize);
+                    final pid = base.cast<Uint32>().value;
+                    final appName = (base + 12).cast<Utf16>().toDartString();
+                    if (pid > 0) {
+                      results.add({
+                        'Id': pid,
+                        'ProcessName': appName.isNotEmpty ? appName : 'PID $pid',
+                        'Path': '',
+                        'Source': 'Restart Manager (Open File Handle)',
+                      });
+                    }
+                  }
+                }
+              } finally {
+                calloc.free(buf);
+              }
+            }
+          } finally {
+            calloc.free(needed);
+            calloc.free(count);
+            calloc.free(reasons);
+          }
+        } finally {
+          rmEndSession(handle);
+        }
+      } finally {
+        calloc.free(sessionHandle);
+        calloc.free(sessionKey);
+      }
+    } catch (_) {}
+    return results;
+  }
+
+  /// Searches processes currently locking or holding a module/handle on [targetPath]
+  /// (supports both files and folders using Windows Restart Manager + loaded module scan).
   Future<List<Map<String, dynamic>>> searchLockingProcesses(String targetPath) async {
-    if (!Platform.isWindows || Platform.environment['FLUTTER_TEST'] == 'true' || targetPath.isEmpty) {
+    final cleaned = targetPath.trim().replaceAll('"', '');
+    if (!Platform.isWindows || Platform.environment['FLUTTER_TEST'] == 'true' || cleaned.isEmpty) {
       return [];
     }
+
+    final byPid = <int, Map<String, dynamic>>{};
+
+    // 1. Native Windows Restart Manager (catches open document/media/folder locks)
+    final filesToCheck = <String>[];
+    if (FileSystemEntity.isDirectorySync(cleaned)) {
+      try {
+        for (final ent in Directory(cleaned).listSync(recursive: true, followLinks: false)) {
+          if (ent is File) {
+            filesToCheck.add(ent.path);
+            if (filesToCheck.length >= 64) break;
+          }
+        }
+      } catch (_) {}
+    } else if (File(cleaned).existsSync()) {
+      filesToCheck.add(cleaned);
+    }
+
+    if (filesToCheck.isNotEmpty) {
+      for (final hit in _queryRestartManagerLocks(filesToCheck)) {
+        final pid = hit['Id'] as int? ?? 0;
+        if (pid > 0) byPid[pid] = hit;
+      }
+    }
+
+    // 2. Loaded module / executable path fallback via PowerShell
     try {
-      final safePath = targetPath.replaceAll("'", "''");
+      final safePath = cleaned.replaceAll("'", "''");
       final script = '''
       \$target = '$safePath'
       Get-Process | Where-Object {
@@ -1111,15 +1233,22 @@ class SystemExtendedService {
         final raw = res.stdout.toString().trim();
         if (raw.isNotEmpty) {
           final decoded = jsonDecode(raw);
-          if (decoded is List) {
-            return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-          } else if (decoded is Map) {
-            return [Map<String, dynamic>.from(decoded)];
+          final items = decoded is List ? decoded : [decoded];
+          for (final e in items) {
+            if (e is Map) {
+              final map = Map<String, dynamic>.from(e);
+              final pid = (map['Id'] as num?)?.toInt() ?? 0;
+              if (pid > 0 && !byPid.containsKey(pid)) {
+                map['Source'] = 'Loaded Module / Executable';
+                byPid[pid] = map;
+              }
+            }
           }
         }
       }
     } catch (_) {}
-    return [];
+
+    return byPid.values.toList();
   }
 
   /// Switches active Windows Power Scheme (High Performance vs Balanced)

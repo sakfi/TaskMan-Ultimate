@@ -1,8 +1,11 @@
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../providers/taskman_provider.dart';
-import '../services/system_extended_service.dart';
+import '../services/argus_process_service.dart';
 import '../services/system_telemetry_service.dart';
+import '../widgets/overview_sparkline_band.dart';
+import '../widgets/process_context_menu.dart';
 
 class ProcessesView extends StatelessWidget {
   const ProcessesView({super.key});
@@ -31,6 +34,9 @@ class ProcessesView extends StatelessWidget {
 
     return Column(
       children: [
+        // Argus-inspired 5-Card Live Overview Sparkline Band
+        if (provider.showOverviewBand) const OverviewSparklineBand(),
+
         // Top Action Bar: Search, Stats, Always-Visible Action Buttons
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -69,6 +75,81 @@ class ProcessesView extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // View Mode Switcher (Apps / Tree / List)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: DropDownButton(
+                          title: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                provider.processViewMode == ProcessViewMode.tree
+                                    ? FluentIcons.branch_fork2
+                                    : (provider.processViewMode == ProcessViewMode.apps
+                                        ? FluentIcons.grid_view_medium
+                                        : FluentIcons.bulleted_list),
+                                size: 12,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                provider.processViewMode == ProcessViewMode.tree
+                                    ? 'Tree'
+                                    : (provider.processViewMode == ProcessViewMode.apps ? 'Apps' : 'List'),
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                          items: [
+                            MenuFlyoutItem(
+                              leading: const Icon(FluentIcons.grid_view_medium, size: 12),
+                              text: const Text('Apps View'),
+                              onPressed: () => provider.setProcessViewMode(ProcessViewMode.apps),
+                            ),
+                            MenuFlyoutItem(
+                              leading: const Icon(FluentIcons.branch_fork2, size: 12),
+                              text: const Text('Tree View'),
+                              onPressed: () => provider.setProcessViewMode(ProcessViewMode.tree),
+                            ),
+                            MenuFlyoutItem(
+                              leading: const Icon(FluentIcons.bulleted_list, size: 12),
+                              text: const Text('Flat List'),
+                              onPressed: () => provider.setProcessViewMode(ProcessViewMode.list),
+                            ),
+                            const MenuFlyoutSeparator(),
+                            MenuFlyoutItem(
+                              leading: Icon(
+                                provider.hideSystemProcesses
+                                    ? FluentIcons.checkbox_composite
+                                    : FluentIcons.checkbox,
+                                size: 12,
+                              ),
+                              text: const Text('Hide System Processes'),
+                              onPressed: () => provider.toggleHideSystemProcesses(),
+                            ),
+                            MenuFlyoutItem(
+                              leading: Icon(
+                                provider.showOverviewBand
+                                    ? FluentIcons.checkbox_composite
+                                    : FluentIcons.checkbox,
+                                size: 12,
+                              ),
+                              text: const Text('Overview Sparklines'),
+                              onPressed: () => provider.toggleOverviewBand(),
+                            ),
+                            MenuFlyoutItem(
+                              leading: Icon(
+                                provider.showProcessDetailsPane
+                                    ? FluentIcons.checkbox_composite
+                                    : FluentIcons.checkbox,
+                                size: 12,
+                              ),
+                              text: const Text('Details Pane'),
+                              onPressed: () => provider.toggleProcessDetailsPane(),
+                            ),
+                          ],
+                        ),
+                      ),
+
                       // Columns & Heatmap Picker
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
@@ -146,7 +227,7 @@ class ProcessesView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(right: 6),
                 child: Button(
-                  onPressed: () => _showFileUnlockDialog(context, provider),
+                  onPressed: () => showFileLockHunterDialog(context, provider),
                   child: const Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -317,6 +398,91 @@ class ProcessesView extends StatelessWidget {
   ),
 ),
 
+        // Multi-Select Batch Action Strip (when 2+ processes are Ctrl-selected)
+        if (provider.selectedPids.length > 1)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            decoration: BoxDecoration(
+              color: skin.textAccent.withValues(alpha: 0.14),
+              border: Border(bottom: BorderSide(color: skin.textAccent.withValues(alpha: 0.35))),
+            ),
+            child: Row(
+              children: [
+                Icon(FluentIcons.multi_select, size: 13, color: skin.textAccent),
+                const SizedBox(width: 8),
+                Text(
+                  '${provider.selectedPids.length} processes selected',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: skin.textPrimary),
+                ),
+                const Spacer(),
+                Button(
+                  onPressed: () {
+                    final n = provider.batchSetEfficiencyMode(provider.selectedPids, true);
+                    displayInfoBar(
+                      context,
+                      builder: (ctx, close) => InfoBar(
+                        title: const Text('Efficiency Mode Applied'),
+                        content: Text('Enabled EcoQoS on $n selected process(es).'),
+                        severity: InfoBarSeverity.success,
+                        onClose: close,
+                      ),
+                    );
+                  },
+                  child: const Text('Batch Eco Mode', style: TextStyle(fontSize: 11)),
+                ),
+                const SizedBox(width: 6),
+                Button(
+                  onPressed: () {
+                    final n = provider.batchSetPriority(provider.selectedPids, PRIORITY_BELOW_NORMAL);
+                    displayInfoBar(
+                      context,
+                      builder: (ctx, close) => InfoBar(
+                        title: const Text('Batch Priority Updated'),
+                        content: Text('Set Below Normal priority on $n process(es).'),
+                        severity: InfoBarSeverity.success,
+                        onClose: close,
+                      ),
+                    );
+                  },
+                  child: const Text('Set Low Priority', style: TextStyle(fontSize: 11)),
+                ),
+                const SizedBox(width: 6),
+                FilledButton(
+                  style: ButtonStyle(backgroundColor: WidgetStateProperty.all(Colors.red)),
+                  onPressed: () {
+                    final n = provider.batchTerminate(provider.selectedPids);
+                    displayInfoBar(
+                      context,
+                      builder: (ctx, close) => InfoBar(
+                        title: const Text('Batch End Task'),
+                        content: Text('Terminated $n process(es).'),
+                        severity: InfoBarSeverity.warning,
+                        onClose: close,
+                      ),
+                    );
+                  },
+                  child: const Text('End Selected', style: TextStyle(fontSize: 11)),
+                ),
+                const SizedBox(width: 6),
+                Button(
+                  onPressed: () => provider.clearMultiSelect(),
+                  child: const Text('Clear', style: TextStyle(fontSize: 11)),
+                ),
+              ],
+            ),
+          ),
+
+        // Main Split Area: Process Table + Collapsible Right Details Pane
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final showRightPane = provider.showProcessDetailsPane && constraints.maxWidth >= 960;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: [
         // Process Table Header (Windows Task Manager style with live totals)
         Container(
           padding: const EdgeInsets.only(left: 16, right: 8),
@@ -437,7 +603,7 @@ class ProcessesView extends StatelessWidget {
           ),
         ),
 
-        // Process List
+        // Process List (with hover-to-freeze sorting & Ctrl+Click multi-select)
         Expanded(
           child: processes.isEmpty
               ? Center(
@@ -446,70 +612,101 @@ class ProcessesView extends StatelessWidget {
                     style: TextStyle(color: skin.textSecondary),
                   ),
                 )
-              : ListView.builder(
-                  itemCount: processes.length,
-                  itemExtent: 34,
-                  itemBuilder: (context, index) {
-                    final proc = processes[index];
-                    final isSelected = proc.pid == selectedPid;
-                    final memRatio = totalMemBytes > 0 ? (proc.memoryBytes / totalMemBytes) : 0.0;
+              : MouseRegion(
+                  onEnter: (_) => provider.setHoverSortPaused(true),
+                  onExit: (_) => provider.setHoverSortPaused(false),
+                  child: ListView.builder(
+                    itemCount: processes.length,
+                    itemExtent: 34,
+                    itemBuilder: (context, index) {
+                      final proc = processes[index];
+                      final isSelected = proc.pid == selectedPid || provider.selectedPids.contains(proc.pid);
+                      final memRatio = totalMemBytes > 0 ? (proc.memoryBytes / totalMemBytes) : 0.0;
+                      final isSuspended = provider.isProcessSuspended(proc.pid);
+                      final isEco = provider.isProcessEfficiencyMode(proc.pid);
+                      final leakAlert = provider.activeLeakAlerts[proc.pid];
+                      final isTreeChild = provider.processViewMode == ProcessViewMode.tree &&
+                          provider.parentPidMap[proc.pid] != null &&
+                          provider.parentPidMap[proc.pid]! > 4;
 
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => provider.selectPid(proc.pid),
-                      onSecondaryTapDown: (details) {
-                        provider.selectPid(proc.pid);
-                        _showRowContextMenu(context, details.globalPosition, proc, provider);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.only(left: 16, right: 8),
-                        decoration: BoxDecoration(
-                          color: isSelected
-                              ? skin.textAccent.withValues(alpha: 0.22)
-                              : (index.isEven
-                                  ? skin.tileBackground.withValues(alpha: 0.35)
-                                  : Colors.transparent),
-                          border: Border(
-                            left: isSelected
-                                ? BorderSide(color: skin.textAccent, width: 3.0)
-                                : BorderSide.none,
-                            bottom: BorderSide(
-                              color: skin.tileStroke.withValues(alpha: 0.25),
-                              width: 0.5,
-                            ),
-                          ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Icon + Name
-                            Expanded(
-                              flex: 4,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    proc.name.endsWith('.exe')
-                                        ? FluentIcons.app_icon_default
-                                        : FluentIcons.page,
-                                    size: 14,
-                                    color: isSelected ? skin.textAccent : skin.textSecondary,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      proc.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                        color: isSelected ? skin.textAccent : skin.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (HardwareKeyboard.instance.isControlPressed) {
+                            provider.toggleMultiSelectPid(proc.pid);
+                          } else {
+                            provider.clearMultiSelect();
+                            provider.selectPid(proc.pid == selectedPid ? null : proc.pid);
+                          }
+                        },
+                        onSecondaryTapDown: (details) {
+                          provider.selectPid(proc.pid);
+                          showProcessContextMenu(context, details.globalPosition, proc, provider);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.only(left: 16, right: 8),
+                          decoration: BoxDecoration(
+                            color: isSelected
+                                ? skin.textAccent.withValues(alpha: 0.22)
+                                : (index.isEven
+                                    ? skin.tileBackground.withValues(alpha: 0.35)
+                                    : Colors.transparent),
+                            border: Border(
+                              left: isSelected
+                                  ? BorderSide(color: skin.textAccent, width: 3.0)
+                                  : BorderSide.none,
+                              bottom: BorderSide(
+                                color: skin.tileStroke.withValues(alpha: 0.25),
+                                width: 0.5,
                               ),
                             ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              // Icon + Name + Argus Status Pills
+                              Expanded(
+                                flex: 4,
+                                child: Row(
+                                  children: [
+                                    if (isTreeChild) ...[
+                                      const SizedBox(width: 12),
+                                      Icon(
+                                        FluentIcons.return_key,
+                                        size: 9,
+                                        color: skin.textSecondary.withValues(alpha: 0.6),
+                                      ),
+                                      const SizedBox(width: 4),
+                                    ],
+                                    Icon(
+                                      proc.name.endsWith('.exe')
+                                          ? FluentIcons.app_icon_default
+                                          : FluentIcons.page,
+                                      size: 14,
+                                      color: isSelected ? skin.textAccent : skin.textSecondary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        proc.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                          color: isSelected ? skin.textAccent : skin.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (isSuspended)
+                                      _statusPill('Suspended', const Color(0xFFF59E0B)),
+                                    if (isEco)
+                                      _statusPill('Eco', const Color(0xFF34D399)),
+                                    if (leakAlert != null)
+                                      _statusPill('Leak ${leakAlert.growthLabel}', const Color(0xFFFB7185)),
+                                  ],
+                                ),
+                              ),
                             // PID (optional)
                             if (provider.isProcessColumnVisible('pid'))
                               Expanded(
@@ -657,456 +854,22 @@ class ProcessesView extends StatelessWidget {
                     );
                   },
                 ),
-        ),
-
-        // Selected Process Detail Status Bar at Bottom
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: skin.tileBackground,
-            border: Border(top: BorderSide(color: skin.tileStroke)),
-          ),
-          child: Row(
-            children: [
-              if (selectedProc != null) ...[
-                Icon(FluentIcons.info, size: 13, color: skin.textAccent),
-                const SizedBox(width: 8),
-                Text(
-                  '${selectedProc.name} (PID: ${selectedProc.pid})',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: skin.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  'CPU: ${selectedProc.formattedCpu}  |  RAM: ${selectedProc.formattedMemoryMB}  |  Disk: ${selectedProc.formattedDisk}  |  Net: ${selectedProc.formattedNetwork}  |  GPU: ${selectedProc.gpuPercent.toStringAsFixed(1)}%  |  VRAM: ${selectedProc.formattedGpuVram}  |  Power: ${selectedProc.powerUsageLevel}',
-                  style: TextStyle(fontSize: 11, color: skin.textSecondary),
-                ),
-                if (selectedProc.gpuRuntimes.isNotEmpty) ...[
-                  const SizedBox(width: 10),
-                  ...selectedProc.gpuRuntimes.take(3).map(
-                        (rt) => Container(
-                          margin: const EdgeInsets.only(right: 4),
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: skin.getChannel('gpu').accent.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                          child: Text(
-                            rt,
-                            style: TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.bold,
-                              color: skin.getChannel('gpu').accent,
-                            ),
-                          ),
-                        ),
-                      ),
-                ],
-                if (selectedProc.fullPath.isNotEmpty) ...[
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      selectedProc.fullPath,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontFamily: 'Consolas',
-                        color: skin.textSecondary.withValues(alpha: 0.7),
-                      ),
-                    ),
-                  ),
-                ],
-              ] else ...[
-                Icon(FluentIcons.touch, size: 13, color: skin.textSecondary),
-                const SizedBox(width: 8),
-                Text(
-                  'Click or right-click any process in the list to inspect, change priority, open location, or end task.',
-                  style: TextStyle(fontSize: 11, color: skin.textSecondary),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  void _showRowContextMenu(
-    BuildContext context,
-    Offset position,
-    ProcessInfo proc,
-    TaskManProvider provider,
-  ) {
-    showDialog(
-      context: context,
-      barrierColor: Colors.transparent,
-      builder: (dialogContext) {
-        return Stack(
-          children: [
-            Positioned(
-              left: position.dx.clamp(20.0, MediaQuery.of(dialogContext).size.width - 240),
-              top: position.dy.clamp(20.0, MediaQuery.of(dialogContext).size.height - 220),
-              child: Container(
-                width: 220,
-                decoration: BoxDecoration(
-                  color: provider.currentSkin.tileBackground,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: provider.currentSkin.tileStroke),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.4),
-                      blurRadius: 10,
-                      spreadRadius: 2,
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ListTile(
-                      leading: const Icon(FluentIcons.open_folder_horizontal, size: 12),
-                      title: const Text('Open File Location', style: TextStyle(fontSize: 12)),
-                      onPressed: () {
-                        provider.openProcessLocation(proc);
-                        Navigator.pop(dialogContext);
-                      },
-                    ),
-                    ListTile(
-                      leading: const Icon(FluentIcons.globe, size: 12),
-                      title: const Text('Search Online', style: TextStyle(fontSize: 12)),
-                      onPressed: () {
-                        provider.searchProcessOnline(proc);
-                        Navigator.pop(dialogContext);
-                      },
-                    ),
-                    ListTile(
-                      leading: const Icon(FluentIcons.shield, size: 12),
-                      title: const Text('Check VirusTotal', style: TextStyle(fontSize: 12)),
-                      onPressed: () {
-                        provider.searchVirusTotal(proc);
-                        Navigator.pop(dialogContext);
-                      },
-                    ),
-                    ListTile(
-                      leading: const Icon(FluentIcons.certificate, size: 12),
-                      title: const Text('Verify Signature', style: TextStyle(fontSize: 12)),
-                      onPressed: () {
-                        Navigator.pop(dialogContext);
-                        _showSignatureDialog(context, proc);
-                      },
-                    ),
-                    ListTile(
-                      leading: const Icon(FluentIcons.speed_high, size: 12),
-                      title: const Text('Set CPU Affinity...', style: TextStyle(fontSize: 12)),
-                      onPressed: () {
-                        Navigator.pop(dialogContext);
-                        _showAffinityDialog(context, proc, provider);
-                      },
-                    ),
-                    ListTile(
-                      leading: Icon(FluentIcons.branch_fork2, size: 12, color: Colors.orange),
-                      title: Text('End Process Tree', style: TextStyle(fontSize: 12, color: Colors.orange)),
-                      onPressed: () async {
-                        Navigator.pop(dialogContext);
-                        final ok = await provider.killProcessTree(proc.pid);
-                        if (context.mounted) {
-                          displayInfoBar(
-                            context,
-                            builder: (ctx, close) => InfoBar(
-                              title: Text(ok ? 'Process Tree Ended' : 'Action Failed'),
-                              content: Text(ok ? 'Terminated ${proc.name} and children' : 'Access denied'),
-                              severity: ok ? InfoBarSeverity.success : InfoBarSeverity.error,
-                              onClose: close,
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                    ListTile(
-                      leading: Icon(FluentIcons.delete, size: 12, color: Colors.red),
-                      title: Text('End Task', style: TextStyle(fontSize: 12, color: Colors.red)),
-                      onPressed: () {
-                        Navigator.pop(dialogContext);
-                        final pidToKill = proc.pid;
-                        final name = proc.name;
-                        void doKill() {
-                          final ok = provider.terminateProcess(pidToKill);
-                          displayInfoBar(
-                            context,
-                            builder: (ctx, close) => InfoBar(
-                              title: Text(ok ? 'Process Ended' : 'Action Failed'),
-                              content: Text(ok ? 'Successfully terminated $name ($pidToKill)' : 'Access denied for $name'),
-                              severity: ok ? InfoBarSeverity.success : InfoBarSeverity.error,
-                              onClose: close,
-                            ),
-                          );
-                        }
-
-                        if (provider.confirmKill) {
-                          showDialog(
-                            context: context,
-                            builder: (confirmCtx) => ContentDialog(
-                              title: const Text('End Process?'),
-                              content: Text('Are you sure you want to terminate "$name" (PID: $pidToKill)?\nUnsaved data may be lost.'),
-                              actions: [
-                                Button(
-                                  child: const Text('Cancel'),
-                                  onPressed: () => Navigator.pop(confirmCtx),
-                                ),
-                                FilledButton(
-                                  style: ButtonStyle(
-                                    backgroundColor: WidgetStateProperty.all(Colors.red),
-                                  ),
-                                  onPressed: () {
-                                    Navigator.pop(confirmCtx);
-                                    doKill();
-                                  },
-                                  child: const Text('End Task'),
-                                ),
-                              ],
-                            ),
-                          );
-                        } else {
-                          doKill();
-                        }
-                      },
-                    ),
-                  ],
-                ),
               ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  void _showAffinityDialog(
-    BuildContext context,
-    ProcessInfo proc,
-    TaskManProvider provider,
-  ) async {
-    final currentMask = await provider.getProcessAffinity(proc.pid);
-    final coreCount = provider.coreCount;
-    int selectedMask = currentMask;
-
-    if (!context.mounted) return;
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setState) {
-            return ContentDialog(
-              title: Text('CPU Affinity - ${proc.name} (PID: ${proc.pid})'),
-              content: SizedBox(
-                width: 360,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Select CPU cores this process is allowed to run on:'),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: List.generate(coreCount, (i) {
-                        final isSet = (selectedMask & (1 << i)) != 0;
-                        return Checkbox(
-                          checked: isSet,
-                          content: Text('Core $i'),
-                          onChanged: (val) {
-                            setState(() {
-                              if (val == true) {
-                                selectedMask |= (1 << i);
-                              } else {
-                                if ((selectedMask & ~(1 << i)) != 0) {
-                                  selectedMask &= ~(1 << i);
-                                }
-                              }
-                            });
-                          },
-                        );
-                      }),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                Button(
-                  child: const Text('Cancel'),
-                  onPressed: () => Navigator.pop(dialogCtx),
-                ),
-                FilledButton(
-                  child: const Text('Apply'),
-                  onPressed: () async {
-                    Navigator.pop(dialogCtx);
-                    final ok = await provider.setProcessAffinity(proc.pid, selectedMask);
-                    if (context.mounted) {
-                      displayInfoBar(
-                        context,
-                        builder: (c, close) => InfoBar(
-                          title: Text(ok ? 'Affinity Applied' : 'Failed'),
-                          content: Text(ok ? 'Set CPU affinity mask 0x${selectedMask.toRadixString(16).toUpperCase()}' : 'Access denied'),
-                          severity: ok ? InfoBarSeverity.success : InfoBarSeverity.error,
-                          onClose: close,
-                        ),
-                      );
-                    }
-                  },
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  void _showSignatureDialog(BuildContext context, ProcessInfo proc) async {
-    final info = await SystemExtendedService.instance.verifyAuthenticodeSignature(proc.fullPath);
-    if (!context.mounted) return;
-
-    final isValid = info['status'] == 'Valid';
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) => ContentDialog(
-        title: Row(
-          children: [
-            Icon(
-              isValid ? FluentIcons.completed_solid : FluentIcons.warning,
-              color: isValid ? Colors.green : Colors.orange,
-              size: 18,
-            ),
-            const SizedBox(width: 8),
-            Text('Digital Signature: ${proc.name}'),
-          ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Status: ${info['status']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-            const SizedBox(height: 6),
-            Text('Signer: ${info['signer']}'),
-            const SizedBox(height: 6),
-            Text('Path: ${proc.fullPath.isNotEmpty ? proc.fullPath : "N/A"}', style: const TextStyle(fontSize: 11, fontFamily: 'Consolas')),
-          ],
-        ),
-        actions: [
-          Button(
-            child: const Text('Close'),
-            onPressed: () => Navigator.pop(dialogCtx),
-          ),
-          FilledButton(
-            child: const Text('Check VirusTotal'),
-            onPressed: () {
-              Navigator.pop(dialogCtx);
-              context.read<TaskManProvider>().searchVirusTotal(proc);
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showFileUnlockDialog(BuildContext context, TaskManProvider provider) {
-    final controller = TextEditingController();
-    List<Map<String, dynamic>> results = [];
-    bool isSearching = false;
-
-    showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setState) {
-            return ContentDialog(
-              title: const Row(
-                children: [
-                  Icon(FluentIcons.lock, size: 16),
-                  SizedBox(width: 8),
-                  Text('Find Locking Processes (Handle Search)'),
-                ],
-              ),
-              content: SizedBox(
-                width: 480,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('Enter file or directory path to see what process is locking it:'),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextBox(
-                            controller: controller,
-                            placeholder: r'e.g. C:\MyFolder\locked_file.dll',
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton(
-                          onPressed: isSearching
-                              ? null
-                              : () async {
-                                  if (controller.text.trim().isEmpty) return;
-                                  setState(() => isSearching = true);
-                                  final res = await SystemExtendedService.instance.searchLockingProcesses(controller.text.trim());
-                                  setState(() {
-                                    results = res;
-                                    isSearching = false;
-                                  });
-                                },
-                          child: isSearching
-                              ? const SizedBox(width: 14, height: 14, child: ProgressRing(strokeWidth: 2))
-                              : const Text('Search'),
-                        ),
                       ],
                     ),
-                    const SizedBox(height: 14),
-                    if (results.isEmpty && !isSearching)
-                      const Text('No locking processes found.', style: TextStyle(color: Colors.grey))
-                    else
-                      SizedBox(
-                        height: 150,
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          itemCount: results.length,
-                          itemBuilder: (c, i) {
-                            final item = results[i];
-                            final pid = item['Id'] as int? ?? 0;
-                            final name = item['ProcessName']?.toString() ?? 'Process';
-                            return ListTile(
-                              title: Text('$name (PID: $pid)'),
-                              trailing: Button(
-                                child: Text('End Process', style: TextStyle(color: Colors.red)),
-                                onPressed: () {
-                                  provider.terminateProcess(pid);
-                                  setState(() => results.removeAt(i));
-                                },
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              actions: [
-                Button(
-                  child: const Text('Done'),
-                  onPressed: () => Navigator.pop(dialogCtx),
-                ),
-              ],
-            );
-          },
-        );
-      },
+                  ),
+                  if (showRightPane)
+                    _buildDetailsPane(context, provider, selectedProc, metrics, skin),
+                ],
+              );
+            },
+          ),
+        ),
+
+        // Argus-Style Bottom Status Bar
+        _buildBottomStatusBar(context, provider, metrics, processes, skin),
+      ],
     );
   }
 
@@ -1315,6 +1078,442 @@ class ProcessesView extends StatelessWidget {
           return const Color(0xFFFFF3C4).withValues(alpha: 0.06);
       }
     }
+  }
+
+  Widget _statusPill(String text, Color color) {
+    return Container(
+      margin: const EdgeInsets.only(left: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(3),
+        border: Border.all(color: color.withValues(alpha: 0.45), width: 0.7),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color),
+      ),
+    );
+  }
+
+  Widget _buildDetailsPane(
+    BuildContext context,
+    TaskManProvider provider,
+    ProcessInfo? proc,
+    SystemMetrics? metrics,
+    dynamic skin,
+  ) {
+    final thermals = metrics?.thermals;
+    final activeGpu = provider.activeGpuAdapter;
+    final totalGb = (metrics?.totalMemoryBytes ?? 0) / (1024 * 1024 * 1024);
+
+    return Container(
+      width: 268,
+      decoration: BoxDecoration(
+        color: skin.tileBackground,
+        border: Border(left: BorderSide(color: skin.tileStroke)),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(14),
+        child: proc == null
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(FluentIcons.this_p_c, size: 16, color: skin.textAccent),
+                      const SizedBox(width: 8),
+                      Text(
+                        'This PC',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: skin.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: skin.windowBackground.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: skin.tileStroke),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Tips', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: skin.textPrimary)),
+                        const SizedBox(height: 4),
+                        Text(
+                          'â€¢ Click a process to inspect curves & controls.\n'
+                          'â€¢ Hold Ctrl + Click to multi-select for batch actions.\n'
+                          'â€¢ Hovering the list pauses sorting automatically.',
+                          style: TextStyle(fontSize: 10.5, color: skin.textSecondary, height: 1.4),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  _specItem(
+                    FluentIcons.speed_high,
+                    OverviewSparklineBand.cpuCyan,
+                    'Processor',
+                    thermals?.cpuModel ?? 'CPU Processor',
+                    '${provider.coreCount} logical cores Â· ${(thermals?.cpuBaseClockGhz ?? 0).toStringAsFixed(2)} GHz base',
+                    skin,
+                  ),
+                  const SizedBox(height: 10),
+                  _specItem(
+                    FluentIcons.database,
+                    OverviewSparklineBand.memPurple,
+                    'Memory',
+                    '${totalGb.toStringAsFixed(1)} GB Physical RAM',
+                    '${(metrics?.memoryPercent ?? 0).toStringAsFixed(0)}% currently allocated',
+                    skin,
+                  ),
+                  const SizedBox(height: 10),
+                  _specItem(
+                    FluentIcons.processing,
+                    OverviewSparklineBand.gpuRose,
+                    'Graphics',
+                    activeGpu?.adapter.name ?? thermals?.gpuModel ?? 'Display Adapter',
+                    activeGpu != null
+                        ? 'VRAM: ${(activeGpu.adapter.dedicatedVramBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB Â· ${activeGpu.adapter.vendorName}'
+                        : '${(thermals?.gpuTemperature ?? 0).toStringAsFixed(0)}Â°C',
+                    skin,
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(FluentIcons.app_icon_default, size: 16, color: skin.textAccent),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          proc.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: skin.textPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      _statusPill('PID ${proc.pid}', skin.textSecondary),
+                      _statusPill(proc.priorityName, skin.textAccent),
+                      if (provider.isProcessSuspended(proc.pid))
+                        _statusPill('Suspended', const Color(0xFFF59E0B)),
+                      if (provider.isProcessEfficiencyMode(proc.pid))
+                        _statusPill('Efficiency Mode', const Color(0xFF34D399)),
+                    ],
+                  ),
+                  if (provider.activeLeakAlerts[proc.pid] case final leak?) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFB7185).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: const Color(0xFFFB7185).withValues(alpha: 0.45)),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Suspected leak (${leak.growthLabel} over ${leak.samplesObserved}s)',
+                              style: const TextStyle(fontSize: 10.5, color: Color(0xFFFB7185), fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          Button(
+                            onPressed: () => provider.ignoreLeakAlert(proc.pid),
+                            child: const Text('Ignore', style: TextStyle(fontSize: 10)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Text('CPU ACTIVITY (${proc.formattedCpu})', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: skin.textSecondary)),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: skin.windowBackground.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: skin.tileStroke),
+                    ),
+                    child: MiniSparklineChart(
+                      values: provider.getProcessCpuHistory(proc.pid),
+                      maxY: 100.0,
+                      color: OverviewSparklineBand.cpuCyan,
+                      height: 36,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text('MEMORY (${proc.formattedMemoryMB})', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: skin.textSecondary)),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: skin.windowBackground.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: skin.tileStroke),
+                    ),
+                    child: MiniSparklineChart(
+                      values: provider.getProcessMemoryHistory(proc.pid),
+                      maxY: (proc.memoryBytes / (1024 * 1024)) * 1.3 + 50.0,
+                      color: OverviewSparklineBand.memPurple,
+                      height: 36,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  _detailKv('Disk I/O', proc.formattedDisk, skin),
+                  _detailKv('Network', proc.formattedNetwork, skin),
+                  _detailKv('GPU / VRAM', '${proc.gpuPercent.toStringAsFixed(1)}% Â· ${proc.formattedGpuVram}', skin),
+                  _detailKv('Power / Trend', '${proc.powerUsageLevel} / ${proc.powerUsageTrendLevel}', skin),
+                  if (proc.gpuRuntimes.isNotEmpty)
+                    _detailKv('Runtimes', proc.gpuRuntimes.take(3).join(', '), skin),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      Button(
+                        onPressed: () {
+                          if (provider.isProcessSuspended(proc.pid)) {
+                            provider.resumeProcess(proc.pid);
+                          } else {
+                            provider.suspendProcess(proc.pid);
+                          }
+                        },
+                        child: Text(
+                          provider.isProcessSuspended(proc.pid) ? 'Resume' : 'Suspend',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                      Button(
+                        onPressed: () => provider.setEfficiencyMode(
+                          proc.pid,
+                          !provider.isProcessEfficiencyMode(proc.pid),
+                        ),
+                        child: Text(
+                          provider.isProcessEfficiencyMode(proc.pid) ? 'Eco: ON' : 'Eco Mode',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                      Button(
+                        onPressed: () => showInspectModulesDialog(context, proc),
+                        child: const Text('Modules', style: TextStyle(fontSize: 11)),
+                      ),
+                      Button(
+                        onPressed: () {
+                          provider.addOrUpdateProcessRule(
+                            ProcessRule(
+                              executableName: proc.name,
+                              priorityClass: proc.priorityClass,
+                              efficiencyMode: provider.isProcessEfficiencyMode(proc.pid),
+                            ),
+                          );
+                          displayInfoBar(
+                            context,
+                            builder: (ctx, close) => InfoBar(
+                              title: const Text('Rule Created'),
+                              content: Text('Saved auto-rule for ${proc.name}.'),
+                              severity: InfoBarSeverity.success,
+                              onClose: close,
+                            ),
+                          );
+                        },
+                        child: const Text('Add Rule', style: TextStyle(fontSize: 11)),
+                      ),
+                      Button(
+                        onPressed: () async {
+                          final path = await provider.createMemoryDump(proc.pid, proc.name);
+                          if (context.mounted) {
+                            displayInfoBar(
+                              context,
+                              builder: (ctx, close) => InfoBar(
+                                title: Text(path != null ? 'Dump Saved' : 'Dump Failed'),
+                                content: Text(path ?? 'Access denied creating minidump.'),
+                                severity: path != null ? InfoBarSeverity.success : InfoBarSeverity.warning,
+                                onClose: close,
+                              ),
+                            );
+                          }
+                        },
+                        child: const Text('Dump .dmp', style: TextStyle(fontSize: 11)),
+                      ),
+                    ],
+                  ),
+                  if (proc.fullPath.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text('EXECUTABLE PATH', style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: skin.textSecondary)),
+                    const SizedBox(height: 3),
+                    SelectableText(
+                      proc.fullPath,
+                      style: TextStyle(fontSize: 10, fontFamily: 'Consolas', color: skin.textSecondary),
+                    ),
+                  ],
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _specItem(IconData icon, Color color, String label, String title, String sub, dynamic skin) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(5),
+          ),
+          child: Icon(icon, size: 14, color: color),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: TextStyle(fontSize: 10, color: skin.textSecondary)),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: skin.textPrimary),
+              ),
+              Text(
+                sub,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 10, color: skin.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _detailKv(String k, String v, dynamic skin) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(k, style: TextStyle(fontSize: 11, color: skin.textSecondary)),
+          Flexible(
+            child: Text(
+              v,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 11, fontFamily: 'Consolas', fontWeight: FontWeight.w600, color: skin.textPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomStatusBar(
+    BuildContext context,
+    TaskManProvider provider,
+    SystemMetrics? metrics,
+    List<ProcessInfo> processes,
+    dynamic skin,
+  ) {
+    final totalThreads = processes.fold<int>(0, (sum, p) => sum + p.threadCount);
+    final availGb = (metrics?.availableMemoryBytes ?? 0) / (1024 * 1024 * 1024);
+    final uptime = SystemTelemetryService.getSystemUptime();
+    final upStr = '${uptime.inDays}d ${uptime.inHours % 24}h ${uptime.inMinutes % 60}m';
+    final secLabel = provider.refreshInterval.inMilliseconds == 500
+        ? '0.5 s'
+        : '${provider.refreshInterval.inSeconds} s';
+
+    return Container(
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: skin.headerBackground.withValues(alpha: 0.75),
+        border: Border(top: BorderSide(color: skin.tileStroke)),
+      ),
+      child: Row(
+        children: [
+          Text(
+            'Processes ${processes.length}   Threads $totalThreads   Available ${availGb.toStringAsFixed(1)} GB   Uptime $upStr',
+            style: TextStyle(fontSize: 10.5, fontFamily: 'Consolas', color: skin.textSecondary),
+          ),
+          if (provider.isHoverSortPaused) ...[
+            const SizedBox(width: 10),
+            _statusPill('Sort paused', OverviewSparklineBand.diskAmber),
+          ],
+          const Spacer(),
+          DropDownButton(
+            title: Text(
+              provider.isPaused ? 'Paused' : 'Updates every $secLabel',
+              style: TextStyle(fontSize: 10.5, color: skin.textSecondary),
+            ),
+            items: [
+              MenuFlyoutItem(
+                text: const Text('0.5 seconds (Fast)'),
+                onPressed: () => provider.setRefreshInterval(const Duration(milliseconds: 500)),
+              ),
+              MenuFlyoutItem(
+                text: const Text('1 second (Normal)'),
+                onPressed: () => provider.setRefreshInterval(const Duration(seconds: 1)),
+              ),
+              MenuFlyoutItem(
+                text: const Text('2 seconds (Low CPU)'),
+                onPressed: () => provider.setRefreshInterval(const Duration(seconds: 2)),
+              ),
+              MenuFlyoutItem(
+                text: const Text('5 seconds (Background)'),
+                onPressed: () => provider.setRefreshInterval(const Duration(seconds: 5)),
+              ),
+            ],
+          ),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: (provider.isRunningAsAdmin ? const Color(0xFF00E676) : skin.textSecondary)
+                  .withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  FluentIcons.shield,
+                  size: 10,
+                  color: provider.isRunningAsAdmin ? const Color(0xFF00E676) : skin.textSecondary,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  provider.isRunningAsAdmin ? 'Administrator' : 'Standard user',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: provider.isRunningAsAdmin ? const Color(0xFF00E676) : skin.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   TextStyle _headerStyle(dynamic skin) {

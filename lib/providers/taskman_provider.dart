@@ -4,10 +4,17 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:window_manager/window_manager.dart';
 import '../models/skin_theme.dart';
+import '../services/argus_process_service.dart';
 import '../services/gpu_taskman_service.dart';
 import '../services/skin_loader_service.dart';
 import '../services/system_extended_service.dart';
 import '../services/system_telemetry_service.dart';
+
+enum ProcessViewMode {
+  list,
+  apps,
+  tree,
+}
 
 enum ProcessSortField {
   name,
@@ -157,6 +164,201 @@ class TaskManProvider extends ChangeNotifier {
     _showProcessHeatmap = !_showProcessHeatmap;
     notifyListeners();
   }
+
+  // Argus-inspired UI & Process controls
+  ProcessViewMode _processViewMode = ProcessViewMode.apps;
+  ProcessViewMode get processViewMode => _processViewMode;
+
+  bool _showOverviewBand = true;
+  bool get showOverviewBand => _showOverviewBand;
+
+  bool _showProcessDetailsPane = true;
+  bool get showProcessDetailsPane => _showProcessDetailsPane;
+
+  bool _hideSystemProcesses = false;
+  bool get hideSystemProcesses => _hideSystemProcesses;
+
+  bool _useTopNavigation = false;
+  bool get useTopNavigation => _useTopNavigation;
+
+  bool _isAlwaysOnTop = false;
+  bool get isAlwaysOnTop => _isAlwaysOnTop;
+
+  bool _isHoverSortPaused = false;
+  bool get isHoverSortPaused => _isHoverSortPaused;
+  List<int> _frozenPidOrder = const [];
+
+  final Set<int> _selectedPids = {};
+  Set<int> get selectedPids => _selectedPids;
+
+  bool _isRunningAsAdmin = false;
+  bool get isRunningAsAdmin => _isRunningAsAdmin;
+
+  Map<int, int> _parentPidMap = const {};
+  Map<int, int> get parentPidMap => _parentPidMap;
+
+  List<ProcessRule> get processRules => ArgusProcessService.instance.rules;
+  Map<String, ({int applied, int failed})> get processRuleStats => ArgusProcessService.instance.ruleStats;
+  Map<int, ProcessLeakAlert> get activeLeakAlerts => ArgusProcessService.instance.activeLeakAlerts;
+
+  bool isProcessSuspended(int pid) => ArgusProcessService.instance.isSuspended(pid);
+  bool isProcessEfficiencyMode(int pid) => ArgusProcessService.instance.isEfficiencyMode(pid);
+  List<double> getProcessCpuHistory(int pid) => ArgusProcessService.instance.getCpuHistory(pid);
+  List<double> getProcessMemoryHistory(int pid) => ArgusProcessService.instance.getMemoryHistory(pid);
+
+  void setProcessViewMode(ProcessViewMode mode) {
+    if (_processViewMode == mode) return;
+    _processViewMode = mode;
+    if (mode == ProcessViewMode.tree) {
+      ArgusProcessService.instance.fetchParentPidMap().then((m) {
+        _parentPidMap = m;
+        notifyListeners();
+      });
+    }
+    notifyListeners();
+  }
+
+  void toggleOverviewBand() {
+    _showOverviewBand = !_showOverviewBand;
+    _saveSettings();
+    notifyListeners();
+  }
+
+  void toggleProcessDetailsPane() {
+    _showProcessDetailsPane = !_showProcessDetailsPane;
+    _saveSettings();
+    notifyListeners();
+  }
+
+  void toggleHideSystemProcesses() {
+    _hideSystemProcesses = !_hideSystemProcesses;
+    notifyListeners();
+  }
+
+  void toggleTopNavigation() {
+    _useTopNavigation = !_useTopNavigation;
+    _saveSettings();
+    notifyListeners();
+  }
+
+  Future<void> toggleAlwaysOnTop() async {
+    _isAlwaysOnTop = !_isAlwaysOnTop;
+    notifyListeners();
+    if (Platform.isWindows && Platform.environment['FLUTTER_TEST'] != 'true') {
+      try {
+        await windowManager.setAlwaysOnTop(_isAlwaysOnTop);
+      } catch (_) {}
+    }
+  }
+
+  void setHoverSortPaused(bool paused) {
+    if (_isHoverSortPaused == paused) return;
+    _isHoverSortPaused = paused;
+    if (paused && _latestMetrics != null) {
+      _frozenPidOrder = filteredProcesses.map((p) => p.pid).toList();
+    } else {
+      _frozenPidOrder = const [];
+    }
+    notifyListeners();
+  }
+
+  void toggleMultiSelectPid(int pid) {
+    if (_selectedPids.contains(pid)) {
+      _selectedPids.remove(pid);
+    } else {
+      _selectedPids.add(pid);
+    }
+    _selectedPid = pid;
+    notifyListeners();
+  }
+
+  void clearMultiSelect() {
+    if (_selectedPids.isEmpty) return;
+    _selectedPids.clear();
+    notifyListeners();
+  }
+
+  bool suspendProcess(int pid) {
+    final ok = ArgusProcessService.instance.suspendProcess(pid);
+    if (ok) notifyListeners();
+    return ok;
+  }
+
+  bool resumeProcess(int pid) {
+    final ok = ArgusProcessService.instance.resumeProcess(pid);
+    if (ok) notifyListeners();
+    return ok;
+  }
+
+  bool setEfficiencyMode(int pid, bool enable) {
+    final ok = ArgusProcessService.instance.setEfficiencyMode(pid, enable);
+    if (ok && enable) {
+      _service.setProcessPriority(pid, priorityBelowNormal);
+    }
+    if (ok) notifyListeners();
+    return ok;
+  }
+
+  int batchTerminate(Iterable<int> pids) {
+    int count = 0;
+    for (final pid in pids.toList()) {
+      if (_service.terminateProcess(pid)) {
+        count++;
+        _selectedPids.remove(pid);
+        if (_selectedPid == pid) _selectedPid = null;
+      }
+    }
+    _fetchMetrics();
+    return count;
+  }
+
+  int batchSetPriority(Iterable<int> pids, int priorityClass) {
+    int count = 0;
+    for (final pid in pids.toList()) {
+      if (_service.setProcessPriority(pid, priorityClass)) count++;
+    }
+    _fetchMetrics();
+    return count;
+  }
+
+  int batchSetEfficiencyMode(Iterable<int> pids, bool enable) {
+    int count = 0;
+    for (final pid in pids.toList()) {
+      if (setEfficiencyMode(pid, enable)) count++;
+    }
+    return count;
+  }
+
+  void ignoreLeakAlert(int pid) {
+    ArgusProcessService.instance.ignoreLeakAlert(pid);
+    notifyListeners();
+  }
+
+  void addOrUpdateProcessRule(ProcessRule rule) {
+    ArgusProcessService.instance.addOrUpdateRule(rule);
+    if (_latestMetrics != null) {
+      ArgusProcessService.instance.applyRulesToProcesses(
+        _latestMetrics!.processes,
+        _service.setProcessPriority,
+      );
+    }
+    notifyListeners();
+  }
+
+  void removeProcessRule(String executableName) {
+    ArgusProcessService.instance.removeRule(executableName);
+    notifyListeners();
+  }
+
+  Future<String?> createMemoryDump(int pid, String name) =>
+      ArgusProcessService.instance.createMemoryDump(pid, name);
+
+  Future<bool> runNewTask(String cmd, {bool asAdmin = false}) =>
+      ArgusProcessService.instance.runNewTask(cmd, asAdmin: asAdmin);
+
+  Future<bool> restartWindowsExplorer() =>
+      ArgusProcessService.instance.restartWindowsExplorer();
+
   bool get sortAscending => _sortAscending;
 
   int? _selectedPid;
@@ -177,6 +379,8 @@ class TaskManProvider extends ChangeNotifier {
     );
     _loadSkins();
     _loadSettings();
+    ArgusProcessService.instance.loadRules();
+    _isRunningAsAdmin = ArgusProcessService.instance.isRunningAsAdmin();
     _startPolling();
   }
 
@@ -191,6 +395,9 @@ class TaskManProvider extends ChangeNotifier {
         _alertOnHighTemp = data['alertOnHighTemp'] as bool? ?? true;
         _alertOnHighRam = data['alertOnHighRam'] as bool? ?? true;
         _alertOnHighCpu = data['alertOnHighCpu'] as bool? ?? false;
+        _showOverviewBand = data['showOverviewBand'] as bool? ?? true;
+        _showProcessDetailsPane = data['showProcessDetailsPane'] as bool? ?? true;
+        _useTopNavigation = data['useTopNavigation'] as bool? ?? false;
         if (data['skinId'] != null) {
           final skin = _availableSkins.firstWhere(
             (s) => s.id == data['skinId'],
@@ -215,6 +422,9 @@ class TaskManProvider extends ChangeNotifier {
         'alertOnHighTemp': _alertOnHighTemp,
         'alertOnHighRam': _alertOnHighRam,
         'alertOnHighCpu': _alertOnHighCpu,
+        'showOverviewBand': _showOverviewBand,
+        'showProcessDetailsPane': _showProcessDetailsPane,
+        'useTopNavigation': _useTopNavigation,
         'skinId': _currentSkin.id,
         'intervalMs': _refreshInterval.inMilliseconds,
       };
@@ -391,6 +601,11 @@ class TaskManProvider extends ChangeNotifier {
       _pushHistory(coreHistories[i], metrics.perCoreCpu[i]);
     }
 
+    // Argus per-PID sparkline history, leak detection, and auto-rules
+    final argus = ArgusProcessService.instance;
+    argus.recordProcessSamples(metrics.processes);
+    argus.applyRulesToProcesses(metrics.processes, _service.setProcessPriority);
+
     // Continuous Flight Recorder snapshot in background
     final extService = SystemExtendedService.instance;
     if (extService.isRecordingFlight) {
@@ -527,15 +742,66 @@ class TaskManProvider extends ChangeNotifier {
     Process.run('cmd.exe', ['/c', 'start', 'https://www.virustotal.com/gui/search/${proc.name}']);
   }
 
+  static const Set<String> _systemProcessNames = {
+    'system',
+    'registry',
+    'smss.exe',
+    'csrss.exe',
+    'wininit.exe',
+    'services.exe',
+    'lsass.exe',
+    'svchost.exe',
+    'fontdrvhost.exe',
+    'dwm.exe',
+    'memory compression',
+    'ntoskrnl.exe',
+    'sihost.exe',
+    'ctfmon.exe',
+    'runtimebroker.exe',
+    'taskhostw.exe',
+    'conhost.exe',
+    'searchindexer.exe',
+  };
+
+  bool isSystemProcess(ProcessInfo p) {
+    final lower = p.name.toLowerCase();
+    if (_systemProcessNames.contains(lower) || p.pid <= 4) return true;
+    final pathLower = p.fullPath.toLowerCase();
+    return pathLower.startsWith(r'c:\windows\system32\') &&
+        !lower.contains('cmd') &&
+        !lower.contains('powershell') &&
+        !lower.contains('notepad') &&
+        !lower.contains('mspaint');
+  }
+
   List<ProcessInfo> get filteredProcesses {
     if (_latestMetrics == null) return [];
     var list = List<ProcessInfo>.from(_latestMetrics!.processes);
 
+    if (_hideSystemProcesses) {
+      list = list.where((p) => !isSystemProcess(p)).toList();
+    }
+
     if (_searchQuery.isNotEmpty) {
       final q = _searchQuery.toLowerCase();
       list = list.where((p) {
-        return p.name.toLowerCase().contains(q) || p.pid.toString().contains(q);
+        return p.name.toLowerCase().contains(q) ||
+            p.pid.toString().contains(q) ||
+            p.fullPath.toLowerCase().contains(q);
       }).toList();
+    }
+
+    if (_isHoverSortPaused && _frozenPidOrder.isNotEmpty) {
+      final orderMap = <int, int>{};
+      for (int i = 0; i < _frozenPidOrder.length; i++) {
+        orderMap[_frozenPidOrder[i]] = i;
+      }
+      list.sort((a, b) {
+        final ai = orderMap[a.pid] ?? 999999;
+        final bi = orderMap[b.pid] ?? 999999;
+        return ai.compareTo(bi);
+      });
+      return list;
     }
 
     list.sort((a, b) {

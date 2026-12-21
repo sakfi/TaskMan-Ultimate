@@ -41,6 +41,7 @@ void main() {
 
     expect(find.text('TASKMAN ULTIMATE'), findsOneWidget);
     expect(find.text('SakFi'), findsOneWidget);
+    expect(find.text('Check for Updates'), findsOneWidget);
     expect(find.text('Copy Diagnostics'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
@@ -95,15 +96,16 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('CPU'), findsOneWidget);
-    expect(find.text('Memory'), findsOneWidget);
-    expect(find.text('Disk'), findsOneWidget);
-    expect(find.text('Network'), findsOneWidget);
-    expect(find.text('GPU'), findsOneWidget);
+    expect(find.text('CPU'), findsWidgets);
+    expect(find.text('Memory'), findsWidgets);
+    expect(find.text('Disk'), findsWidgets);
+    expect(find.text('Network'), findsWidgets);
+    expect(find.text('GPU'), findsWidgets);
     expect(find.text('VRAM'), findsOneWidget);
     expect(find.text('Power usage'), findsOneWidget);
     expect(find.text('Power usage trend'), findsOneWidget);
     expect(find.text('Columns'), findsOneWidget);
+    expect(find.text('This PC'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     provider.dispose();

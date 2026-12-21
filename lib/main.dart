@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:fluent_ui/fluent_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -27,6 +28,7 @@ import 'views/thermals_view.dart';
 import 'views/users_view.dart';
 import 'widgets/custom_title_bar.dart';
 import 'widgets/mini_hud_widget.dart';
+import 'widgets/process_context_menu.dart';
 import 'widgets/taskman_logo_widget.dart';
 import 'widgets/top_menu_bar.dart';
 
@@ -106,11 +108,37 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
+  static const MethodChannel _fileDropChannel = MethodChannel('taskman_ultimate/file_drop');
   int _selectedIndex = 0;
   final ScrollController _paneScrollController = ScrollController();
 
   @override
+  void initState() {
+    super.initState();
+    _fileDropChannel.setMethodCallHandler(_handleFileDrop);
+  }
+
+  Future<dynamic> _handleFileDrop(MethodCall call) async {
+    if (call.method == 'onFilesDropped' && mounted) {
+      final args = call.arguments;
+      if (args is List && args.isNotEmpty) {
+        final firstPath = args.first.toString().trim();
+        if (firstPath.isNotEmpty) {
+          showFileLockHunterDialog(
+            context,
+            context.read<TaskManProvider>(),
+            initialPath: firstPath,
+            autoScan: true,
+          );
+        }
+      }
+    }
+    return null;
+  }
+
+  @override
   void dispose() {
+    _fileDropChannel.setMethodCallHandler(null);
     _paneScrollController.dispose();
     super.dispose();
   }
@@ -125,34 +153,49 @@ class _MainShellState extends State<MainShell> {
       return const MiniHudWidget();
     }
 
-    return Container(
-      decoration: BoxDecoration(
-        color: skin.windowBackground,
-        border: Border.all(color: skin.windowStroke, width: 1),
-        borderRadius: BorderRadius.circular(skin.cornerRadius),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(skin.cornerRadius),
-        child: Column(
-          children: [
-            // Custom Title Bar with Snap Layouts & Controls
-            const CustomTitleBar(),
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.digit1, control: true): () => setState(() => _selectedIndex = 0),
+        const SingleActivator(LogicalKeyboardKey.digit2, control: true): () => setState(() => _selectedIndex = 1),
+        const SingleActivator(LogicalKeyboardKey.digit3, control: true): () => setState(() => _selectedIndex = 2),
+        const SingleActivator(LogicalKeyboardKey.digit4, control: true): () => setState(() => _selectedIndex = 3),
+        const SingleActivator(LogicalKeyboardKey.digit5, control: true): () => setState(() => _selectedIndex = 4),
+        const SingleActivator(LogicalKeyboardKey.digit6, control: true): () => setState(() => _selectedIndex = 5),
+        const SingleActivator(LogicalKeyboardKey.digit7, control: true): () => setState(() => _selectedIndex = 6),
+        const SingleActivator(LogicalKeyboardKey.digit8, control: true): () => setState(() => _selectedIndex = 7),
+        const SingleActivator(LogicalKeyboardKey.digit9, control: true): () => setState(() => _selectedIndex = 8),
+        const SingleActivator(LogicalKeyboardKey.keyP, control: true): () => provider.togglePause(),
+      },
+      child: Focus(
+        autofocus: true,
+        child: Container(
+          decoration: BoxDecoration(
+            color: skin.windowBackground,
+            border: Border.all(color: skin.windowStroke, width: 1),
+            borderRadius: BorderRadius.circular(skin.cornerRadius),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(skin.cornerRadius),
+            child: Column(
+              children: [
+                // Custom Title Bar with Snap Layouts & Controls
+                const CustomTitleBar(),
 
-            // Classic Windows Menu Bar (File, View, Help)
-            const TopMenuBar(),
+                // Classic Windows Menu Bar (File, View, Help)
+                const TopMenuBar(),
 
-            // Main Navigation View
-            Expanded(
-              child: NavigationView(
-                pane: NavigationPane(
-                  selected: _selectedIndex,
-                  onChanged: (i) => setState(() => _selectedIndex = i),
-                  displayMode: PaneDisplayMode.auto,
-                  scrollController: _paneScrollController,
-                  size: const NavigationPaneSize(
-                    openMaxWidth: 205,
-                    openWidth: 195,
-                  ),
+                // Main Navigation View
+                Expanded(
+                  child: NavigationView(
+                    pane: NavigationPane(
+                      selected: _selectedIndex,
+                      onChanged: (i) => setState(() => _selectedIndex = i),
+                      displayMode: provider.useTopNavigation ? PaneDisplayMode.top : PaneDisplayMode.auto,
+                      scrollController: _paneScrollController,
+                      size: const NavigationPaneSize(
+                        openMaxWidth: 205,
+                        openWidth: 195,
+                      ),
                   items: [
                     // --- GROUP 1: Core System Activity ---
                     // 1. Summary
@@ -306,6 +349,8 @@ class _MainShellState extends State<MainShell> {
             ),
           ],
         ),
+      ),
+    ),
       ),
     );
   }
