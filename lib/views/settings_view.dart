@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../providers/taskman_provider.dart';
+import '../services/app_updater_service.dart';
 import '../services/argus_process_service.dart';
 import '../services/system_telemetry_service.dart';
 
@@ -595,7 +596,7 @@ class _SettingsViewState extends State<SettingsView> {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          'Version 2.3.0 PRO (Release)',
+                          'Version ${AppUpdaterService.currentVersion} PRO (Release)',
                           style: TextStyle(color: skin.textAccent, fontWeight: FontWeight.bold, fontSize: 11),
                         ),
                       ),

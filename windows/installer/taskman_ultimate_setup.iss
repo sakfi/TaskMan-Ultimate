@@ -3,7 +3,7 @@
 
 #define MyAppName "TaskMan Ultimate"
 #ifndef MyAppVersion
-#define MyAppVersion "2.0.1"
+#define MyAppVersion "2.3.0"
 #endif
 #define MyAppPublisher "SakFi"
 #define MyAppURL "https://github.com/sakfi/TaskMan-Ultimate"

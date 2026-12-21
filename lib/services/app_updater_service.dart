@@ -34,7 +34,12 @@ class AppUpdaterService {
   static final AppUpdaterService instance = AppUpdaterService._internal();
   AppUpdaterService._internal();
 
-  static const String currentVersion = '2.3.0';
+  static const String currentVersion = String.fromEnvironment(
+    'APP_VERSION',
+    defaultValue: '2.3.0',
+  );
+  static String get displayVersion =>
+      currentVersion.startsWith('v') ? currentVersion : 'v$currentVersion';
   static const String repoOwner = 'sakfi';
   static const String repoName = 'TaskMan-Ultimate';
   static const String latestReleaseApi =

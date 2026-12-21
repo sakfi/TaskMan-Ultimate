@@ -189,7 +189,7 @@ class _AboutViewState extends State<AboutView> {
     text.writeln('========================================');
     text.writeln('TASKMAN ULTIMATE - SYSTEM DIAGNOSTICS');
     text.writeln('========================================');
-    text.writeln('Application: TaskMan Ultimate (PRO v2.0)');
+    text.writeln('Application: TaskMan Ultimate (PRO ${AppUpdaterService.displayVersion})');
     text.writeln('Architecture: Flutter Desktop + Native Win32 C-FFI');
     text.writeln('License: MIT License (Free & Open Source)');
     text.writeln('Developer: SakFi (github.com/sakfi)');
@@ -305,7 +305,7 @@ class _AboutViewState extends State<AboutView> {
         // Footer copyright notice
         Center(
           child: Text(
-            'TaskMan Ultimate PRO v2.0 • Licensed under the MIT License • Built with Flutter Desktop & Win32 FFI',
+            'TaskMan Ultimate PRO ${AppUpdaterService.displayVersion} • Licensed under the MIT License • Built with Flutter Desktop & Win32 FFI',
             style: TextStyle(
               fontSize: 12,
               color: skin.textSecondary.withValues(alpha:0.7),
@@ -362,7 +362,7 @@ class _AboutViewState extends State<AboutView> {
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
-                        'PRO v2.0',
+                        'PRO ${AppUpdaterService.displayVersion}',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.bold,

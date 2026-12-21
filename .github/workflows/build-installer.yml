@@ -87,7 +87,7 @@ jobs:
         run: flutter test
 
       - name: Build Flutter Windows Application (Release)
-        run: flutter build windows --release --build-name=${{ steps.release_info.outputs.clean_version }}
+        run: flutter build windows --release --build-name=${{ steps.release_info.outputs.clean_version }} --dart-define=APP_VERSION=${{ steps.release_info.outputs.clean_version }}
 
       - name: Compile Inno Setup Installer
         shell: pwsh
