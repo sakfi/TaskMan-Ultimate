@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/taskman_provider.dart';
 import '../services/system_extended_service.dart';
+import '../widgets/resizable_table.dart';
 
 class StartupAppsView extends StatefulWidget {
   const StartupAppsView({super.key});
@@ -144,121 +145,166 @@ class _StartupAppsViewState extends State<StartupAppsView> {
 
             const SizedBox(height: 12),
 
-            // Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: skin.tileBackground,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                border: Border.all(color: skin.windowStroke),
-              ),
-              child: Row(
-                children: [
-                  Expanded(flex: 3, child: Text('Name', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 3, child: Text('Publisher', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Status', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Startup Impact', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 4, child: Text('Command Line', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                ],
-              ),
-            ),
-
-            // List
+            // Resizable Header + List
             Expanded(
-              child: _loading
-                  ? const Center(child: ProgressRing())
-                  : Container(
+              child: Builder(
+                builder: (context) {
+                  const tableId = 'startup_apps';
+                  final wName = provider.getColumnWidth(tableId, 'name', 200, minWidth: 100);
+                  final wPub = provider.getColumnWidth(tableId, 'publisher', 180, minWidth: 100);
+                  final wStatus = provider.getColumnWidth(tableId, 'status', 96, minWidth: 70);
+                  final wImpact = provider.getColumnWidth(tableId, 'impact', 120, minWidth: 84);
+                  final wCmd = provider.getColumnWidth(tableId, 'command', 320, minWidth: 140);
+                  final totalW = wName + wPub + wStatus + wImpact + wCmd + 28;
+
+                  Widget hdr(String label, String key, double w, double minW) => ResizableHeaderCell(
+                        width: w,
+                        minWidth: minW,
+                        dividerColor: skin.windowStroke,
+                        highlightColor: skin.textAccent,
+                        onResize: (nw) => provider.setColumnWidth(tableId, key, nw, minWidth: minW),
+                        onDoubleClickResize: () => provider.resetColumnWidth(tableId, key),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      );
+
+                  return ResizableTableViewport(
+                    contentWidth: totalW,
+                    header: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         color: skin.tileBackground,
-                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
-                        border: Border(
-                          left: BorderSide(color: skin.windowStroke),
-                          right: BorderSide(color: skin.windowStroke),
-                          bottom: BorderSide(color: skin.windowStroke),
-                        ),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                        border: Border.all(color: skin.windowStroke),
                       ),
-                      child: ListView.separated(
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
-                        itemBuilder: (context, idx) {
-                          final a = filtered[idx];
-                          final isSelected = _selected?.name == a.name;
+                      child: Row(
+                        children: [
+                          hdr('Name', 'name', wName, 100),
+                          hdr('Publisher', 'publisher', wPub, 100),
+                          hdr('Status', 'status', wStatus, 70),
+                          hdr('Startup Impact', 'impact', wImpact, 84),
+                          hdr('Command Line', 'command', wCmd, 140),
+                        ],
+                      ),
+                    ),
+                    body: _loading
+                        ? const Center(child: ProgressRing())
+                        : Container(
+                            decoration: BoxDecoration(
+                              color: skin.tileBackground,
+                              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
+                              border: Border(
+                                left: BorderSide(color: skin.windowStroke),
+                                right: BorderSide(color: skin.windowStroke),
+                                bottom: BorderSide(color: skin.windowStroke),
+                              ),
+                            ),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
+                              itemBuilder: (context, idx) {
+                                final a = filtered[idx];
+                                final isSelected = _selected?.name == a.name;
 
-                          return GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() => _selected = a),
-                            child: Container(
-                              color: isSelected
-                                  ? skin.textAccent.withValues(alpha: 0.18)
-                                  : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    flex: 3,
-                                    child: Text(
-                                      a.name,
-                                      style: TextStyle(
-                                        color: skin.textPrimary,
-                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 3,
-                                    child: Text(
-                                      a.publisher,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      a.isEnabled ? 'Enabled' : 'Disabled',
-                                      style: TextStyle(
-                                        color: a.isEnabled ? const Color(0xFF00E676) : Colors.grey[100],
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => setState(() => _selected = a),
+                                  child: Container(
+                                    color: isSelected
+                                        ? skin.textAccent.withValues(alpha: 0.18)
+                                        : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                                     child: Row(
                                       children: [
-                                        Container(
-                                          width: 8,
-                                          height: 8,
-                                          decoration: BoxDecoration(
-                                            color: _getImpactColor(a.impact),
-                                            shape: BoxShape.circle,
+                                        SizedBox(
+                                          width: wName,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Text(
+                                              a.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: skin.textPrimary,
+                                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                                fontSize: 12,
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          a.impact,
-                                          style: TextStyle(color: _getImpactColor(a.impact), fontSize: 12, fontWeight: FontWeight.bold),
+                                        SizedBox(
+                                          width: wPub,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Text(
+                                              a.publisher,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wStatus,
+                                          child: Text(
+                                            a.isEnabled ? 'Enabled' : 'Disabled',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: a.isEnabled ? const Color(0xFF00E676) : Colors.grey[100],
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wImpact,
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 8,
+                                                height: 8,
+                                                decoration: BoxDecoration(
+                                                  color: _getImpactColor(a.impact),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Flexible(
+                                                child: Text(
+                                                  a.impact,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(color: _getImpactColor(a.impact), fontSize: 12, fontWeight: FontWeight.bold),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wCmd,
+                                          child: Text(
+                                            a.command,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 11),
+                                          ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                  Expanded(
-                                    flex: 4,
-                                    child: Text(
-                                      a.command,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 11),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                );
+                              },
                             ),
-                          );
-                        },
-                      ),
-                    ),
+                          ),
+                  );
+                },
+              ),
             ),
           ],
         ),

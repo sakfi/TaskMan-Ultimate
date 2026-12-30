@@ -165,6 +165,50 @@ class TaskManProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // Persisted per-table column widths: tableId -> (columnKey -> width)
+  final Map<String, Map<String, double>> _tableColumnWidths = {};
+  Timer? _columnSaveDebounce;
+
+  double getColumnWidth(
+    String tableId,
+    String columnKey,
+    double defaultWidth, {
+    double minWidth = 56.0,
+    double maxWidth = 900.0,
+  }) {
+    final saved = _tableColumnWidths[tableId]?[columnKey];
+    if (saved == null || saved.isNaN || saved.isInfinite) {
+      return defaultWidth.clamp(minWidth, maxWidth);
+    }
+    return saved.clamp(minWidth, maxWidth);
+  }
+
+  void setColumnWidth(
+    String tableId,
+    String columnKey,
+    double width, {
+    double minWidth = 56.0,
+    double maxWidth = 900.0,
+  }) {
+    final clamped = width.clamp(minWidth, maxWidth);
+    final tableMap = _tableColumnWidths.putIfAbsent(tableId, () => <String, double>{});
+    if (tableMap[columnKey] == clamped) return;
+    tableMap[columnKey] = clamped;
+    notifyListeners();
+
+    _columnSaveDebounce?.cancel();
+    _columnSaveDebounce = Timer(const Duration(milliseconds: 350), _saveSettings);
+  }
+
+  void resetColumnWidth(String tableId, String columnKey) {
+    final tableMap = _tableColumnWidths[tableId];
+    if (tableMap == null) return;
+    if (tableMap.remove(columnKey) != null) {
+      notifyListeners();
+      _saveSettings();
+    }
+  }
+
   // Argus-inspired UI & Process controls
   ProcessViewMode _processViewMode = ProcessViewMode.apps;
   ProcessViewMode get processViewMode => _processViewMode;
@@ -408,11 +452,29 @@ class TaskManProvider extends ChangeNotifier {
         if (data['intervalMs'] != null) {
           _refreshInterval = Duration(milliseconds: data['intervalMs'] as int);
         }
+        final rawCols = data['tableColumnWidths'];
+        if (rawCols is Map) {
+          _tableColumnWidths.clear();
+          rawCols.forEach((tableId, cols) {
+            if (cols is Map) {
+              final parsed = <String, double>{};
+              cols.forEach((colKey, val) {
+                if (val is num && val.isFinite && val > 20) {
+                  parsed[colKey.toString()] = val.toDouble();
+                }
+              });
+              if (parsed.isNotEmpty) {
+                _tableColumnWidths[tableId.toString()] = parsed;
+              }
+            }
+          });
+        }
       }
     } catch (_) {}
   }
 
   void _saveSettings() {
+    if (Platform.environment['FLUTTER_TEST'] == 'true') return;
     try {
       final file = File('taskman_settings.json');
       final data = {
@@ -427,6 +489,7 @@ class TaskManProvider extends ChangeNotifier {
         'useTopNavigation': _useTopNavigation,
         'skinId': _currentSkin.id,
         'intervalMs': _refreshInterval.inMilliseconds,
+        'tableColumnWidths': _tableColumnWidths,
       };
       file.writeAsStringSync(jsonEncode(data));
     } catch (_) {}
@@ -549,6 +612,10 @@ class TaskManProvider extends ChangeNotifier {
 
   void refreshNow() {
     _fetchMetrics();
+  }
+
+  void notifyMetadataUpdated() {
+    notifyListeners();
   }
 
   void selectGpuIndex(int index) {
@@ -850,6 +917,7 @@ class TaskManProvider extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _columnSaveDebounce?.cancel();
     _service.dispose();
     super.dispose();
   }

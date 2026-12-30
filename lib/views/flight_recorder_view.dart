@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/taskman_provider.dart';
 import '../services/system_extended_service.dart';
+import '../widgets/resizable_table.dart';
 
 class FlightRecorderView extends StatefulWidget {
   const FlightRecorderView({super.key});
@@ -287,111 +288,151 @@ class _FlightRecorderViewState extends State<FlightRecorderView> {
 
             const SizedBox(height: 12),
 
-            // Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: skin.tileBackground,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                border: Border.all(color: skin.windowStroke),
-              ),
-              child: Row(
-                children: [
-                  Expanded(flex: 3, child: Text('Timestamp', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('CPU %', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Memory %', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('GPU / VRAM', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Disk (MB/s)', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 3, child: Text('Top Process', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                ],
-              ),
-            ),
-
-            // Logs Table
+            // Resizable Header + Logs Table
             Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: skin.tileBackground,
-                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
-                  border: Border(
-                    left: BorderSide(color: skin.windowStroke),
-                    right: BorderSide(color: skin.windowStroke),
-                    bottom: BorderSide(color: skin.windowStroke),
-                  ),
-                ),
-                child: logs.isEmpty
-                    ? Center(child: Text('No telemetry events recorded yet.', style: TextStyle(color: skin.textSecondary)))
-                    : ListView.separated(
-                        itemCount: logs.length,
-                        separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
-                        itemBuilder: (context, idx) {
-                          final event = logs[idx];
-                          final isSpike = event.cpuPercent > 75.0;
+              child: Builder(
+                builder: (context) {
+                  const tableId = 'flight_recorder';
+                  final wTime = provider.getColumnWidth(tableId, 'timestamp', 140, minWidth: 96);
+                  final wCpu = provider.getColumnWidth(tableId, 'cpu', 96, minWidth: 68);
+                  final wMem = provider.getColumnWidth(tableId, 'memory', 100, minWidth: 74);
+                  final wGpu = provider.getColumnWidth(tableId, 'gpu', 120, minWidth: 84);
+                  final wDisk = provider.getColumnWidth(tableId, 'disk', 110, minWidth: 80);
+                  final wTop = provider.getColumnWidth(tableId, 'topProc', 210, minWidth: 110);
+                  final totalW = wTime + wCpu + wMem + wGpu + wDisk + wTop + 28;
 
-                          return Container(
-                            color: isSpike
-                                ? Colors.red.withValues(alpha: 0.15)
-                                : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  flex: 3,
-                                  child: Text(
-                                    DateFormat('HH:mm:ss.SSS').format(event.timestamp),
-                                    style: TextStyle(
-                                      color: isSpike ? Colors.red : skin.textPrimary,
-                                      fontFamily: 'Consolas',
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    '${event.cpuPercent.toStringAsFixed(1)}%',
-                                    style: TextStyle(
-                                      color: isSpike ? Colors.red : skin.cpuColor,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    '${event.memoryPercent.toStringAsFixed(1)}%',
-                                    style: TextStyle(color: skin.memoryColor, fontSize: 12),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    '${event.gpuPercent.toStringAsFixed(0)}% / ${(event.gpuVramMB / 1024).toStringAsFixed(1)}G',
-                                    style: TextStyle(color: skin.getChannel('gpu').accent, fontSize: 12),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    '${event.diskMBs.toStringAsFixed(1)} MB/s',
-                                    style: TextStyle(color: skin.diskColor, fontSize: 12),
-                                  ),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text(
-                                    event.topProcessName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: skin.textPrimary, fontSize: 12),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+                  Widget hdr(String label, String key, double w, double minW) => ResizableHeaderCell(
+                        width: w,
+                        minWidth: minW,
+                        dividerColor: skin.windowStroke,
+                        highlightColor: skin.textAccent,
+                        onResize: (nw) => provider.setColumnWidth(tableId, key, nw, minWidth: minW),
+                        onDoubleClickResize: () => provider.resetColumnWidth(tableId, key),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      );
+
+                  return ResizableTableViewport(
+                    contentWidth: totalW,
+                    header: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: skin.tileBackground,
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                        border: Border.all(color: skin.windowStroke),
                       ),
+                      child: Row(
+                        children: [
+                          hdr('Timestamp', 'timestamp', wTime, 96),
+                          hdr('CPU %', 'cpu', wCpu, 68),
+                          hdr('Memory %', 'memory', wMem, 74),
+                          hdr('GPU / VRAM', 'gpu', wGpu, 84),
+                          hdr('Disk (MB/s)', 'disk', wDisk, 80),
+                          hdr('Top Process', 'topProc', wTop, 110),
+                        ],
+                      ),
+                    ),
+                    body: Container(
+                      decoration: BoxDecoration(
+                        color: skin.tileBackground,
+                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
+                        border: Border(
+                          left: BorderSide(color: skin.windowStroke),
+                          right: BorderSide(color: skin.windowStroke),
+                          bottom: BorderSide(color: skin.windowStroke),
+                        ),
+                      ),
+                      child: logs.isEmpty
+                          ? Center(child: Text('No telemetry events recorded yet.', style: TextStyle(color: skin.textSecondary)))
+                          : ListView.separated(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              itemCount: logs.length,
+                              separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
+                              itemBuilder: (context, idx) {
+                                final event = logs[idx];
+                                final isSpike = event.cpuPercent > 75.0;
+
+                                return Container(
+                                  color: isSpike
+                                      ? Colors.red.withValues(alpha: 0.15)
+                                      : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: wTime,
+                                        child: Text(
+                                          DateFormat('HH:mm:ss.SSS').format(event.timestamp),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isSpike ? Colors.red : skin.textPrimary,
+                                            fontFamily: 'Consolas',
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: wCpu,
+                                        child: Text(
+                                          '${event.cpuPercent.toStringAsFixed(1)}%',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: isSpike ? Colors.red : skin.cpuColor,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: wMem,
+                                        child: Text(
+                                          '${event.memoryPercent.toStringAsFixed(1)}%',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: skin.memoryColor, fontSize: 12),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: wGpu,
+                                        child: Text(
+                                          '${event.gpuPercent.toStringAsFixed(0)}% / ${(event.gpuVramMB / 1024).toStringAsFixed(1)}G',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: skin.getChannel('gpu').accent, fontSize: 12),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: wDisk,
+                                        child: Text(
+                                          '${event.diskMBs.toStringAsFixed(1)} MB/s',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: skin.diskColor, fontSize: 12),
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: wTop,
+                                        child: Text(
+                                          event.topProcessName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(color: skin.textPrimary, fontSize: 12),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                    ),
+                  );
+                },
               ),
             ),
           ],

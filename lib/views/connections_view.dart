@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/taskman_provider.dart';
 import '../services/system_extended_service.dart';
+import '../widgets/resizable_table.dart';
 
 class ConnectionsView extends StatefulWidget {
   const ConnectionsView({super.key});
@@ -202,157 +203,199 @@ class _ConnectionsViewState extends State<ConnectionsView> {
 
             const SizedBox(height: 12),
 
-            // Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: skin.tileBackground,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                border: Border.all(color: skin.windowStroke),
-              ),
-              child: Row(
-                children: [
-                  Expanded(flex: 2, child: Text('Proto', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 4, child: Text('Local Address', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 4, child: Text('Foreign Address', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 3, child: Text('ISP / Scope', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('State', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 3, child: Text('Process (PID)', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                ],
-              ),
-            ),
-
-            // Connections Table
+            // Resizable Connections Header + Table
             Expanded(
-              child: _loading
-                  ? const Center(child: ProgressRing())
-                  : Container(
+              child: Builder(
+                builder: (context) {
+                  const tableId = 'connections';
+                  final wProto = provider.getColumnWidth(tableId, 'proto', 76, minWidth: 58);
+                  final wLocal = provider.getColumnWidth(tableId, 'local', 210, minWidth: 110);
+                  final wForeign = provider.getColumnWidth(tableId, 'foreign', 230, minWidth: 120);
+                  final wScope = provider.getColumnWidth(tableId, 'scope', 140, minWidth: 90);
+                  final wState = provider.getColumnWidth(tableId, 'state', 110, minWidth: 76);
+                  final wProc = provider.getColumnWidth(tableId, 'process', 180, minWidth: 100);
+                  final totalW = wProto + wLocal + wForeign + wScope + wState + wProc + 28;
+
+                  Widget hdr(String label, String key, double w, double minW) => ResizableHeaderCell(
+                        width: w,
+                        minWidth: minW,
+                        dividerColor: skin.windowStroke,
+                        highlightColor: skin.textAccent,
+                        onResize: (nw) => provider.setColumnWidth(tableId, key, nw, minWidth: minW),
+                        onDoubleClickResize: () => provider.resetColumnWidth(tableId, key),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      );
+
+                  return ResizableTableViewport(
+                    contentWidth: totalW,
+                    header: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         color: skin.tileBackground,
-                        borderRadius: BorderRadius.vertical(bottom: Radius.circular(_selected != null ? 0 : 6)),
-                        border: Border(
-                          left: BorderSide(color: skin.windowStroke),
-                          right: BorderSide(color: skin.windowStroke),
-                          bottom: BorderSide(color: skin.windowStroke),
-                        ),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                        border: Border.all(color: skin.windowStroke),
                       ),
-                      child: ListView.separated(
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
-                        itemBuilder: (context, idx) {
-                          final c = filtered[idx];
-                          final isSelected = _selected?.localAddress == c.localAddress && _selected?.foreignAddress == c.foreignAddress;
-                          final (scopeLabel, scopeColor) = _resolveNetworkScope(c.foreignAddress);
-                          final svc = _resolveCommonService(c.foreignAddress);
-                          final procMatch = provider.latestMetrics?.processes.where((p) => p.pid == c.pid).firstOrNull;
-                          final procLabel = procMatch != null ? '${procMatch.name} (${c.pid})' : '${c.pid}';
-
-                          return GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() => _selected = c),
-                            child: Container(
-                              color: isSelected
-                                  ? skin.textAccent.withValues(alpha: 0.18)
-                                  : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      c.protocol,
-                                      style: TextStyle(
-                                        color: c.protocol == 'TCP' ? const Color(0xFF64D2FF) : Colors.orange,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 4,
-                                    child: Text(
-                                      c.localAddress,
-                                      style: TextStyle(color: skin.textPrimary, fontFamily: 'Consolas', fontSize: 12),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 4,
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            c.foreignAddress,
-                                            style: TextStyle(color: skin.textSecondary, fontFamily: 'Consolas', fontSize: 12),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        if (svc.isNotEmpty) ...[
-                                          const SizedBox(width: 4),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                                            decoration: BoxDecoration(
-                                              color: skin.textAccent.withValues(alpha: 0.15),
-                                              borderRadius: BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              svc,
-                                              style: TextStyle(color: skin.textAccent, fontSize: 10, fontWeight: FontWeight.bold),
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  // Scope / ISP Badge
-                                  Expanded(
-                                    flex: 3,
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: scopeColor.withValues(alpha: 0.15),
-                                            borderRadius: BorderRadius.circular(6),
-                                            border: Border.all(color: scopeColor.withValues(alpha: 0.4), width: 0.8),
-                                          ),
-                                          child: Text(
-                                            scopeLabel,
-                                            style: TextStyle(
-                                              color: scopeColor,
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      c.state.isEmpty ? '-' : c.state,
-                                      style: TextStyle(
-                                        color: _getStateColor(c.state),
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 3,
-                                    child: Text(
-                                      procLabel,
-                                      style: TextStyle(color: skin.textPrimary, fontSize: 12),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
+                      child: Row(
+                        children: [
+                          hdr('Proto', 'proto', wProto, 58),
+                          hdr('Local Address', 'local', wLocal, 110),
+                          hdr('Foreign Address', 'foreign', wForeign, 120),
+                          hdr('ISP / Scope', 'scope', wScope, 90),
+                          hdr('State', 'state', wState, 76),
+                          hdr('Process (PID)', 'process', wProc, 100),
+                        ],
                       ),
                     ),
+                    body: _loading
+                        ? const Center(child: ProgressRing())
+                        : Container(
+                            decoration: BoxDecoration(
+                              color: skin.tileBackground,
+                              borderRadius: BorderRadius.vertical(bottom: Radius.circular(_selected != null ? 0 : 6)),
+                              border: Border(
+                                left: BorderSide(color: skin.windowStroke),
+                                right: BorderSide(color: skin.windowStroke),
+                                bottom: BorderSide(color: skin.windowStroke),
+                              ),
+                            ),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
+                              itemBuilder: (context, idx) {
+                                final c = filtered[idx];
+                                final isSelected = _selected?.localAddress == c.localAddress && _selected?.foreignAddress == c.foreignAddress;
+                                final (scopeLabel, scopeColor) = _resolveNetworkScope(c.foreignAddress);
+                                final svc = _resolveCommonService(c.foreignAddress);
+                                final procMatch = provider.latestMetrics?.processes.where((p) => p.pid == c.pid).firstOrNull;
+                                final procLabel = procMatch != null ? '${procMatch.name} (${c.pid})' : '${c.pid}';
+
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => setState(() => _selected = c),
+                                  child: Container(
+                                    color: isSelected
+                                        ? skin.textAccent.withValues(alpha: 0.18)
+                                        : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: wProto,
+                                          child: Text(
+                                            c.protocol,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: c.protocol == 'TCP' ? const Color(0xFF64D2FF) : Colors.orange,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wLocal,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Text(
+                                              c.localAddress,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(color: skin.textPrimary, fontFamily: 'Consolas', fontSize: 12),
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wForeign,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    c.foreignAddress,
+                                                    style: TextStyle(color: skin.textSecondary, fontFamily: 'Consolas', fontSize: 12),
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                                if (svc.isNotEmpty) ...[
+                                                  const SizedBox(width: 4),
+                                                  Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                                                    decoration: BoxDecoration(
+                                                      color: skin.textAccent.withValues(alpha: 0.15),
+                                                      borderRadius: BorderRadius.circular(4),
+                                                    ),
+                                                    child: Text(
+                                                      svc,
+                                                      style: TextStyle(color: skin.textAccent, fontSize: 10, fontWeight: FontWeight.bold),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wScope,
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                decoration: BoxDecoration(
+                                                  color: scopeColor.withValues(alpha: 0.15),
+                                                  borderRadius: BorderRadius.circular(6),
+                                                  border: Border.all(color: scopeColor.withValues(alpha: 0.4), width: 0.8),
+                                                ),
+                                                child: Text(
+                                                  scopeLabel,
+                                                  style: TextStyle(
+                                                    color: scopeColor,
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.bold,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wState,
+                                          child: Text(
+                                            c.state.isEmpty ? '-' : c.state,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: _getStateColor(c.state),
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wProc,
+                                          child: Text(
+                                            procLabel,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textPrimary, fontSize: 12),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                  );
+                },
+              ),
             ),
 
             // Selected Socket Inspector Card

@@ -36,7 +36,7 @@ class AppUpdaterService {
 
   static const String currentVersion = String.fromEnvironment(
     'APP_VERSION',
-    defaultValue: '2.3.0',
+    defaultValue: '2.4.0',
   );
   static String get displayVersion =>
       currentVersion.startsWith('v') ? currentVersion : 'v$currentVersion';

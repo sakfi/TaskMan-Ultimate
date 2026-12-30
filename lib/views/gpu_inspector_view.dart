@@ -6,6 +6,7 @@ import '../providers/taskman_provider.dart';
 import '../services/gpu_taskman_service.dart';
 import '../services/system_telemetry_service.dart';
 import '../widgets/process_context_menu.dart';
+import '../widgets/resizable_table.dart';
 import '../widgets/trace_graph.dart';
 
 class GpuInspectorView extends StatefulWidget {
@@ -377,170 +378,210 @@ class _GpuInspectorViewState extends State<GpuInspectorView> {
                               ],
                             ),
                           ),
-                          // Table Header
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            color: skin.headerBackground.withValues(alpha: 0.55),
-                            child: Row(
-                              children: [
-                                _headerCell('Process', 'name', flex: 3, skin: skin),
-                                _headerCell('PID', 'pid', flex: 1, skin: skin),
-                                _headerCell('Category / Runtimes', '', flex: 3, skin: skin),
-                                _headerCell('VRAM (Local)', 'vram', flex: 2, skin: skin, rightAlign: true),
-                                _headerCell('Shared (Spill)', 'shared', flex: 2, skin: skin, rightAlign: true),
-                                _headerCell('Paged (Est.)', 'paged', flex: 2, skin: skin, rightAlign: true),
-                                _headerCell('GPU %', 'gpu', flex: 1, skin: skin, rightAlign: true),
-                              ],
-                            ),
-                          ),
-                          // Rows
+                          // Resizable Table Header + Rows
                           Expanded(
-                            child: gpuProcs.isEmpty
-                                ? Center(
-                                    child: Text(
-                                      'No active GPU processes matching filter.',
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                            child: Builder(
+                              builder: (context) {
+                                const tableId = 'gpu_inspector';
+                                final wName = provider.getColumnWidth(tableId, 'name', 155, minWidth: 96);
+                                final wPid = provider.getColumnWidth(tableId, 'pid', 64, minWidth: 50);
+                                final wCat = provider.getColumnWidth(tableId, 'category', 155, minWidth: 96);
+                                final wVram = provider.getColumnWidth(tableId, 'vram', 102, minWidth: 74);
+                                final wShared = provider.getColumnWidth(tableId, 'shared', 102, minWidth: 74);
+                                final wPaged = provider.getColumnWidth(tableId, 'paged', 94, minWidth: 70);
+                                final wGpu = provider.getColumnWidth(tableId, 'gpu', 68, minWidth: 54);
+                                final totalW = wName + wPid + wCat + wVram + wShared + wPaged + wGpu + 24;
+
+                                return ResizableTableViewport(
+                                  contentWidth: totalW,
+                                  header: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                    color: skin.headerBackground.withValues(alpha: 0.55),
+                                    child: Row(
+                                      children: [
+                                        _headerCell('Process', 'name', tableId: tableId, colId: 'name', width: wName, minWidth: 96, provider: provider, skin: skin),
+                                        _headerCell('PID', 'pid', tableId: tableId, colId: 'pid', width: wPid, minWidth: 50, provider: provider, skin: skin),
+                                        _headerCell('Category / Runtimes', '', tableId: tableId, colId: 'category', width: wCat, minWidth: 96, provider: provider, skin: skin),
+                                        _headerCell('VRAM (Local)', 'vram', tableId: tableId, colId: 'vram', width: wVram, minWidth: 74, provider: provider, skin: skin, rightAlign: true),
+                                        _headerCell('Shared (Spill)', 'shared', tableId: tableId, colId: 'shared', width: wShared, minWidth: 74, provider: provider, skin: skin, rightAlign: true),
+                                        _headerCell('Paged (Est.)', 'paged', tableId: tableId, colId: 'paged', width: wPaged, minWidth: 70, provider: provider, skin: skin, rightAlign: true),
+                                        _headerCell('GPU %', 'gpu', tableId: tableId, colId: 'gpu', width: wGpu, minWidth: 54, provider: provider, skin: skin, rightAlign: true),
+                                      ],
                                     ),
-                                  )
-                                : ListView.builder(
-                                    itemCount: gpuProcs.length,
-                                    itemExtent: 38,
-                                    itemBuilder: (context, index) {
-                                      final proc = gpuProcs[index];
-                                      final isSel = selectedProc?.pid == proc.pid;
-                                      return GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () => setState(() => _selectedPid = proc.pid),
-                                        onSecondaryTapDown: (details) {
-                                          setState(() => _selectedPid = proc.pid);
-                                          provider.selectPid(proc.pid);
-                                          showProcessContextMenu(context, details.globalPosition, proc, provider);
-                                        },
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                                          decoration: BoxDecoration(
-                                            color: isSel
-                                                ? gpuChannel.accent.withValues(alpha: 0.18)
-                                                : (index.isEven
-                                                    ? skin.windowBackground.withValues(alpha: 0.25)
-                                                    : Colors.transparent),
-                                            border: isSel
-                                                ? Border(left: BorderSide(color: gpuChannel.accent, width: 3))
-                                                : null,
+                                  ),
+                                  body: gpuProcs.isEmpty
+                                      ? Center(
+                                          child: Text(
+                                            'No active GPU processes matching filter.',
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 12),
                                           ),
-                                          child: Row(
-                                            children: [
-                                              Expanded(
-                                                flex: 3,
-                                                child: Text(
-                                                  proc.name,
-                                                  maxLines: 1,
-                                                  overflow: TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                                                    color: isSel ? gpuChannel.accent : skin.textPrimary,
-                                                  ),
+                                        )
+                                      : ListView.builder(
+                                          padding: const EdgeInsets.only(bottom: 8),
+                                          itemCount: gpuProcs.length,
+                                          itemExtent: 38,
+                                          itemBuilder: (context, index) {
+                                            final proc = gpuProcs[index];
+                                            final isSel = selectedProc?.pid == proc.pid;
+                                            return GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => setState(() => _selectedPid = proc.pid),
+                                              onSecondaryTapDown: (details) {
+                                                setState(() => _selectedPid = proc.pid);
+                                                provider.selectPid(proc.pid);
+                                                showProcessContextMenu(context, details.globalPosition, proc, provider);
+                                              },
+                                              child: Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                                decoration: BoxDecoration(
+                                                  color: isSel
+                                                      ? gpuChannel.accent.withValues(alpha: 0.18)
+                                                      : (index.isEven
+                                                          ? skin.windowBackground.withValues(alpha: 0.25)
+                                                          : Colors.transparent),
+                                                  border: isSel
+                                                      ? Border(left: BorderSide(color: gpuChannel.accent, width: 3))
+                                                      : null,
                                                 ),
-                                              ),
-                                              Expanded(
-                                                flex: 1,
-                                                child: Text(
-                                                  '${proc.pid}',
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontFamily: 'Consolas',
-                                                    color: skin.textSecondary,
-                                                  ),
-                                                ),
-                                              ),
-                                              Expanded(
-                                                flex: 3,
                                                 child: Row(
                                                   children: [
-                                                    if (proc.gpuCategory.isNotEmpty)
-                                                      _miniTag(proc.gpuCategory, gpuChannel.accent),
-                                                    if (proc.gpuRuntimes.isNotEmpty) ...[
-                                                      const SizedBox(width: 4),
-                                                      Expanded(
+                                                    SizedBox(
+                                                      width: wName,
+                                                      child: Padding(
+                                                        padding: const EdgeInsets.only(right: 6),
                                                         child: Text(
-                                                          proc.gpuRuntimes.take(2).join(', '),
+                                                          proc.name,
                                                           maxLines: 1,
                                                           overflow: TextOverflow.ellipsis,
                                                           style: TextStyle(
-                                                            fontSize: 10.5,
+                                                            fontSize: 12,
+                                                            fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                                                            color: isSel ? gpuChannel.accent : skin.textPrimary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      width: wPid,
+                                                      child: Text(
+                                                        '${proc.pid}',
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          fontFamily: 'Consolas',
+                                                          color: skin.textSecondary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      width: wCat,
+                                                      child: Padding(
+                                                        padding: const EdgeInsets.only(right: 6),
+                                                        child: Row(
+                                                          children: [
+                                                            if (proc.gpuCategory.isNotEmpty)
+                                                              _miniTag(proc.gpuCategory, gpuChannel.accent),
+                                                            if (proc.gpuRuntimes.isNotEmpty) ...[
+                                                              const SizedBox(width: 4),
+                                                              Expanded(
+                                                                child: Text(
+                                                                  proc.gpuRuntimes.take(2).join(', '),
+                                                                  maxLines: 1,
+                                                                  overflow: TextOverflow.ellipsis,
+                                                                  style: TextStyle(
+                                                                    fontSize: 10.5,
+                                                                    color: skin.textSecondary,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      width: wVram,
+                                                      child: Padding(
+                                                        padding: const EdgeInsets.only(right: 6),
+                                                        child: Text(
+                                                          proc.formattedGpuVram,
+                                                          textAlign: TextAlign.right,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontFamily: 'Consolas',
+                                                            fontWeight: FontWeight.w600,
+                                                            color: proc.gpuDedicatedBytes > 0
+                                                                ? skin.textPrimary
+                                                                : skin.textSecondary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      width: wShared,
+                                                      child: Padding(
+                                                        padding: const EdgeInsets.only(right: 6),
+                                                        child: Text(
+                                                          proc.formattedGpuShared,
+                                                          textAlign: TextAlign.right,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontFamily: 'Consolas',
+                                                            color: proc.gpuSharedBytes > (256 * 1024 * 1024)
+                                                                ? const Color(0xFFFFB900)
+                                                                : skin.textSecondary,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    SizedBox(
+                                                      width: wPaged,
+                                                      child: Padding(
+                                                        padding: const EdgeInsets.only(right: 6),
+                                                        child: Text(
+                                                          proc.formattedGpuPaged,
+                                                          textAlign: TextAlign.right,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow.ellipsis,
+                                                          style: TextStyle(
+                                                            fontSize: 11,
+                                                            fontFamily: 'Consolas',
                                                             color: skin.textSecondary,
                                                           ),
                                                         ),
                                                       ),
-                                                    ],
+                                                    ),
+                                                    SizedBox(
+                                                      width: wGpu,
+                                                      child: Text(
+                                                        '${proc.gpuPercent.toStringAsFixed(1)}%',
+                                                        textAlign: TextAlign.right,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow.ellipsis,
+                                                        style: TextStyle(
+                                                          fontSize: 11,
+                                                          fontFamily: 'Consolas',
+                                                          fontWeight: proc.gpuPercent > 5.0
+                                                              ? FontWeight.bold
+                                                              : FontWeight.normal,
+                                                          color: proc.gpuPercent > 5.0
+                                                              ? gpuChannel.accent
+                                                              : skin.textSecondary,
+                                                        ),
+                                                      ),
+                                                    ),
                                                   ],
                                                 ),
                                               ),
-                                              Expanded(
-                                                flex: 2,
-                                                child: Text(
-                                                  proc.formattedGpuVram,
-                                                  textAlign: TextAlign.right,
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontFamily: 'Consolas',
-                                                    fontWeight: FontWeight.w600,
-                                                    color: proc.gpuDedicatedBytes > 0
-                                                        ? skin.textPrimary
-                                                        : skin.textSecondary,
-                                                  ),
-                                                ),
-                                              ),
-                                              Expanded(
-                                                flex: 2,
-                                                child: Text(
-                                                  proc.formattedGpuShared,
-                                                  textAlign: TextAlign.right,
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontFamily: 'Consolas',
-                                                    color: proc.gpuSharedBytes > (256 * 1024 * 1024)
-                                                        ? const Color(0xFFFFB900)
-                                                        : skin.textSecondary,
-                                                  ),
-                                                ),
-                                              ),
-                                              Expanded(
-                                                flex: 2,
-                                                child: Text(
-                                                  proc.formattedGpuPaged,
-                                                  textAlign: TextAlign.right,
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontFamily: 'Consolas',
-                                                    color: skin.textSecondary,
-                                                  ),
-                                                ),
-                                              ),
-                                              Expanded(
-                                                flex: 1,
-                                                child: Text(
-                                                  '${proc.gpuPercent.toStringAsFixed(1)}%',
-                                                  textAlign: TextAlign.right,
-                                                  style: TextStyle(
-                                                    fontSize: 11,
-                                                    fontFamily: 'Consolas',
-                                                    fontWeight: proc.gpuPercent > 5.0
-                                                        ? FontWeight.bold
-                                                        : FontWeight.normal,
-                                                    color: proc.gpuPercent > 5.0
-                                                        ? gpuChannel.accent
-                                                        : skin.textSecondary,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
+                                            );
+                                          },
                                         ),
-                                      );
-                                    },
-                                  ),
+                                );
+                              },
+                            ),
                           ),
                         ],
                       ),
@@ -1246,52 +1287,58 @@ class _GpuInspectorViewState extends State<GpuInspectorView> {
   Widget _headerCell(
     String title,
     String colKey, {
-    required int flex,
+    required String tableId,
+    required String colId,
+    required double width,
+    required double minWidth,
+    required TaskManProvider provider,
     required SkinTheme skin,
     bool rightAlign = false,
   }) {
     final isSorted = colKey.isNotEmpty && _sortColumn == colKey;
-    return Expanded(
-      flex: flex,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: colKey.isEmpty
-            ? null
-            : () {
-                setState(() {
-                  if (_sortColumn == colKey) {
-                    _sortAsc = !_sortAsc;
-                  } else {
-                    _sortColumn = colKey;
-                    _sortAsc = false;
-                  }
-                });
-              },
-        child: Row(
-          mainAxisAlignment: rightAlign ? MainAxisAlignment.end : MainAxisAlignment.start,
-          children: [
-            Flexible(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: isSorted ? skin.textAccent : skin.textSecondary,
-                ),
+    return ResizableHeaderCell(
+      width: width,
+      minWidth: minWidth,
+      dividerColor: skin.tileStroke,
+      highlightColor: skin.textAccent,
+      onTap: colKey.isEmpty
+          ? null
+          : () {
+              setState(() {
+                if (_sortColumn == colKey) {
+                  _sortAsc = !_sortAsc;
+                } else {
+                  _sortColumn = colKey;
+                  _sortAsc = false;
+                }
+              });
+            },
+      onResize: (w) => provider.setColumnWidth(tableId, colId, w, minWidth: minWidth),
+      onDoubleClickResize: () => provider.resetColumnWidth(tableId, colId),
+      child: Row(
+        mainAxisAlignment: rightAlign ? MainAxisAlignment.end : MainAxisAlignment.start,
+        children: [
+          Flexible(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                color: isSorted ? skin.textAccent : skin.textSecondary,
               ),
             ),
-            if (isSorted) ...[
-              const SizedBox(width: 3),
-              Icon(
-                _sortAsc ? FluentIcons.chevron_up_small : FluentIcons.chevron_down_small,
-                size: 10,
-                color: skin.textAccent,
-              ),
-            ],
+          ),
+          if (isSorted) ...[
+            const SizedBox(width: 3),
+            Icon(
+              _sortAsc ? FluentIcons.chevron_up_small : FluentIcons.chevron_down_small,
+              size: 10,
+              color: skin.textAccent,
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

@@ -3,6 +3,14 @@
 All notable changes to **TaskMan Ultimate** are documented in this file.
 The release workflow automatically extracts the latest matching version section from this file for GitHub Release notes.
 
+## v2.4.0
+
+• Added global zero-slop interactive column resizing (draggable right-edge splitters, col-resize cursor, double-click reset, horizontal scroll viewport, and persisted column widths) across all 12 data tables.
+• Upgraded Windows process identification with multi-step Win32 fallback resolution (QueryFullProcessImageNameW, CreateToolhelp32Snapshot, well-known kernel/system PID mapping, native version.dll PE metadata, and hosted Windows services lookup) eliminating generic "Process <PID>" entries.
+• Enriched the Processes right-hand Details panel with Friendly Name, Executable, Company, Process Type / Protection badge, Parent Process, User / Session, Hosted Services, Copy/Open Path actions, Command Line, restriction notice, and UTF-8 encoding fixes.
+• Upgraded the Disk Space tab into a WizTree-class Disk Space Visualizer featuring a background Win32 NTFS Master File Table (MFT) scanner (with fast FindFirstFileExW fallback), frosted-glass capacity cards, resizable Folder Tree & File Types panels, and a 60fps Squarified 2.5D Cushion Treemap with zoom breadcrumbs, cross-highlighting, and Explorer/Properties/Delete context actions.
+• Expanded automated test suite to 43/43 passing tests with 0 analyzer issues.
+
 ## v2.3
 
 • Added Argus-inspired 5-card live Overview Sparkline Band (CPU, Memory, Disk, Network, GPU) above the Processes table.

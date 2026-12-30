@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/taskman_provider.dart';
 import '../services/system_extended_service.dart';
+import '../widgets/resizable_table.dart';
 
 class UsersView extends StatefulWidget {
   const UsersView({super.key});
@@ -80,125 +81,171 @@ class _UsersViewState extends State<UsersView> {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: Column(
           children: [
-            // Table Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: skin.tileBackground,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                border: Border.all(color: skin.windowStroke),
-              ),
-              child: Row(
-                children: [
-                  Expanded(flex: 3, child: Text('User Name', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Session ID', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('State', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Idle Time', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 3, child: Text('Logon Time', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                ],
-              ),
-            ),
-
-            // Table Body
+            // Resizable Table Header + Body
             Expanded(
-              child: _loading
-                  ? const Center(child: ProgressRing())
-                  : Container(
+              child: Builder(
+                builder: (context) {
+                  const tableId = 'users';
+                  final wUser = provider.getColumnWidth(tableId, 'user', 210, minWidth: 110);
+                  final wSession = provider.getColumnWidth(tableId, 'session', 130, minWidth: 84);
+                  final wState = provider.getColumnWidth(tableId, 'state', 110, minWidth: 76);
+                  final wIdle = provider.getColumnWidth(tableId, 'idle', 110, minWidth: 76);
+                  final wLogon = provider.getColumnWidth(tableId, 'logon', 190, minWidth: 100);
+                  final totalW = wUser + wSession + wState + wIdle + wLogon + 28;
+
+                  Widget hdr(String label, String key, double w, double minW) => ResizableHeaderCell(
+                        width: w,
+                        minWidth: minW,
+                        dividerColor: skin.windowStroke,
+                        highlightColor: skin.textAccent,
+                        onResize: (nw) => provider.setColumnWidth(tableId, key, nw, minWidth: minW),
+                        onDoubleClickResize: () => provider.resetColumnWidth(tableId, key),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      );
+
+                  return ResizableTableViewport(
+                    contentWidth: totalW,
+                    header: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         color: skin.tileBackground,
-                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
-                        border: Border(
-                          left: BorderSide(color: skin.windowStroke),
-                          right: BorderSide(color: skin.windowStroke),
-                          bottom: BorderSide(color: skin.windowStroke),
-                        ),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                        border: Border.all(color: skin.windowStroke),
                       ),
-                      child: ListView.separated(
-                        itemCount: _users.length,
-                        separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
-                        itemBuilder: (context, idx) {
-                          final u = _users[idx];
-                          final isSelected = _selected?.id == u.id;
-
-                          return GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() => _selected = u),
-                            child: Container(
-                              color: isSelected
-                                  ? skin.textAccent.withValues(alpha: 0.18)
-                                  : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    flex: 3,
-                                    child: Row(
-                                      children: [
-                                        Icon(FluentIcons.contact, size: 16, color: skin.textAccent),
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          u.userName,
-                                          style: TextStyle(
-                                            color: skin.textPrimary,
-                                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      '${u.id} (${u.sessionName})',
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Row(
-                                      children: [
-                                        Container(
-                                          width: 8,
-                                          height: 8,
-                                          decoration: BoxDecoration(
-                                            color: u.state.toLowerCase() == 'active' ? const Color(0xFF00E676) : Colors.grey[100],
-                                            shape: BoxShape.circle,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          u.state,
-                                          style: TextStyle(
-                                            color: u.state.toLowerCase() == 'active' ? const Color(0xFF00E676) : skin.textSecondary,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      u.idleTime,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 3,
-                                    child: Text(
-                                      u.logonTime,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
+                      child: Row(
+                        children: [
+                          hdr('User Name', 'user', wUser, 110),
+                          hdr('Session ID', 'session', wSession, 84),
+                          hdr('State', 'state', wState, 76),
+                          hdr('Idle Time', 'idle', wIdle, 76),
+                          hdr('Logon Time', 'logon', wLogon, 100),
+                        ],
                       ),
                     ),
+                    body: _loading
+                        ? const Center(child: ProgressRing())
+                        : Container(
+                            decoration: BoxDecoration(
+                              color: skin.tileBackground,
+                              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
+                              border: Border(
+                                left: BorderSide(color: skin.windowStroke),
+                                right: BorderSide(color: skin.windowStroke),
+                                bottom: BorderSide(color: skin.windowStroke),
+                              ),
+                            ),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              itemCount: _users.length,
+                              separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
+                              itemBuilder: (context, idx) {
+                                final u = _users[idx];
+                                final isSelected = _selected?.id == u.id;
+
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => setState(() => _selected = u),
+                                  child: Container(
+                                    color: isSelected
+                                        ? skin.textAccent.withValues(alpha: 0.18)
+                                        : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: wUser,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Row(
+                                              children: [
+                                                Icon(FluentIcons.contact, size: 16, color: skin.textAccent),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    u.userName,
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: skin.textPrimary,
+                                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                                      fontSize: 12,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wSession,
+                                          child: Text(
+                                            '${u.id} (${u.sessionName})',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wState,
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 8,
+                                                height: 8,
+                                                decoration: BoxDecoration(
+                                                  color: u.state.toLowerCase() == 'active' ? const Color(0xFF00E676) : Colors.grey[100],
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Flexible(
+                                                child: Text(
+                                                  u.state,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: u.state.toLowerCase() == 'active' ? const Color(0xFF00E676) : skin.textSecondary,
+                                                    fontWeight: FontWeight.bold,
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wIdle,
+                                          child: Text(
+                                            u.idleTime,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wLogon,
+                                          child: Text(
+                                            u.logonTime,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                  );
+                },
+              ),
             ),
 
             if (_selected != null) ...[

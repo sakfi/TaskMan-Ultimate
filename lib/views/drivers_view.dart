@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/taskman_provider.dart';
 import '../services/system_extended_service.dart';
+import '../widgets/resizable_table.dart';
 
 class DriversView extends StatefulWidget {
   const DriversView({super.key});
@@ -102,100 +103,140 @@ class _DriversViewState extends State<DriversView> {
 
             const SizedBox(height: 12),
 
-            // Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: skin.tileBackground,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                border: Border.all(color: skin.windowStroke),
-              ),
-              child: Row(
-                children: [
-                  Expanded(flex: 3, child: Text('Module Name', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 5, child: Text('Display Name', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Driver Type', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Link / Build Date', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                ],
-              ),
-            ),
-
-            // List
+            // Resizable Header + List
             Expanded(
-              child: _loading
-                  ? const Center(child: ProgressRing())
-                  : Container(
+              child: Builder(
+                builder: (context) {
+                  const tableId = 'drivers';
+                  final wMod = provider.getColumnWidth(tableId, 'module', 190, minWidth: 100);
+                  final wDisplay = provider.getColumnWidth(tableId, 'display', 330, minWidth: 140);
+                  final wType = provider.getColumnWidth(tableId, 'type', 130, minWidth: 84);
+                  final wDate = provider.getColumnWidth(tableId, 'date', 140, minWidth: 90);
+                  final totalW = wMod + wDisplay + wType + wDate + 28;
+
+                  Widget hdr(String label, String key, double w, double minW) => ResizableHeaderCell(
+                        width: w,
+                        minWidth: minW,
+                        dividerColor: skin.windowStroke,
+                        highlightColor: skin.textAccent,
+                        onResize: (nw) => provider.setColumnWidth(tableId, key, nw, minWidth: minW),
+                        onDoubleClickResize: () => provider.resetColumnWidth(tableId, key),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      );
+
+                  return ResizableTableViewport(
+                    contentWidth: totalW,
+                    header: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         color: skin.tileBackground,
-                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
-                        border: Border(
-                          left: BorderSide(color: skin.windowStroke),
-                          right: BorderSide(color: skin.windowStroke),
-                          bottom: BorderSide(color: skin.windowStroke),
-                        ),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                        border: Border.all(color: skin.windowStroke),
                       ),
-                      child: ListView.separated(
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
-                        itemBuilder: (context, idx) {
-                          final d = filtered[idx];
-                          final isSelected = _selected?.moduleName == d.moduleName;
-
-                          return GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() => _selected = d),
-                            child: Container(
-                              color: isSelected
-                                  ? skin.textAccent.withValues(alpha: 0.18)
-                                  : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    flex: 3,
-                                    child: Text(
-                                      d.moduleName,
-                                      style: TextStyle(
-                                        color: skin.textPrimary,
-                                        fontFamily: 'Consolas',
-                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 5,
-                                    child: Text(
-                                      d.displayName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      d.driverType,
-                                      style: TextStyle(
-                                        color: d.driverType.toLowerCase().contains('kernel') ? const Color(0xFF64D2FF) : Colors.orange,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      d.linkDate.isEmpty ? 'Built-in' : d.linkDate,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
+                      child: Row(
+                        children: [
+                          hdr('Module Name', 'module', wMod, 100),
+                          hdr('Display Name', 'display', wDisplay, 140),
+                          hdr('Driver Type', 'type', wType, 84),
+                          hdr('Link / Build Date', 'date', wDate, 90),
+                        ],
                       ),
                     ),
+                    body: _loading
+                        ? const Center(child: ProgressRing())
+                        : Container(
+                            decoration: BoxDecoration(
+                              color: skin.tileBackground,
+                              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
+                              border: Border(
+                                left: BorderSide(color: skin.windowStroke),
+                                right: BorderSide(color: skin.windowStroke),
+                                bottom: BorderSide(color: skin.windowStroke),
+                              ),
+                            ),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
+                              itemBuilder: (context, idx) {
+                                final d = filtered[idx];
+                                final isSelected = _selected?.moduleName == d.moduleName;
+
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => setState(() => _selected = d),
+                                  child: Container(
+                                    color: isSelected
+                                        ? skin.textAccent.withValues(alpha: 0.18)
+                                        : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                          width: wMod,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Text(
+                                              d.moduleName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: skin.textPrimary,
+                                                fontFamily: 'Consolas',
+                                                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                                fontSize: 12,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wDisplay,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Text(
+                                              d.displayName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wType,
+                                          child: Text(
+                                            d.driverType,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: d.driverType.toLowerCase().contains('kernel') ? const Color(0xFF64D2FF) : Colors.orange,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wDate,
+                                          child: Text(
+                                            d.linkDate.isEmpty ? 'Built-in' : d.linkDate,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                  );
+                },
+              ),
             ),
           ],
         ),

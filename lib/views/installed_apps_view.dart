@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../providers/taskman_provider.dart';
 import '../services/system_extended_service.dart';
+import '../widgets/resizable_table.dart';
 
 class InstalledAppsView extends StatefulWidget {
   const InstalledAppsView({super.key});
@@ -131,106 +132,144 @@ class _InstalledAppsViewState extends State<InstalledAppsView> {
 
             const SizedBox(height: 12),
 
-            // Header
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: skin.tileBackground,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                border: Border.all(color: skin.windowStroke),
-              ),
-              child: Row(
-                children: [
-                  Expanded(flex: 5, child: Text('App Name', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 3, child: Text('Publisher', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Version', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                  Expanded(flex: 2, child: Text('Installed On', style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12))),
-                ],
-              ),
-            ),
-
-            // List
+            // Resizable Header + List
             Expanded(
-              child: _loading
-                  ? const Center(child: ProgressRing())
-                  : Container(
+              child: Builder(
+                builder: (context) {
+                  const tableId = 'installed_apps';
+                  final wName = provider.getColumnWidth(tableId, 'name', 310, minWidth: 140);
+                  final wPub = provider.getColumnWidth(tableId, 'publisher', 210, minWidth: 110);
+                  final wVer = provider.getColumnWidth(tableId, 'version', 120, minWidth: 76);
+                  final wDate = provider.getColumnWidth(tableId, 'date', 130, minWidth: 84);
+                  final totalW = wName + wPub + wVer + wDate + 28;
+
+                  Widget hdr(String label, String key, double w, double minW) => ResizableHeaderCell(
+                        width: w,
+                        minWidth: minW,
+                        dividerColor: skin.windowStroke,
+                        highlightColor: skin.textAccent,
+                        onResize: (nw) => provider.setColumnWidth(tableId, key, nw, minWidth: minW),
+                        onDoubleClickResize: () => provider.resetColumnWidth(tableId, key),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: skin.textSecondary, fontWeight: FontWeight.bold, fontSize: 12),
+                        ),
+                      );
+
+                  return ResizableTableViewport(
+                    contentWidth: totalW,
+                    header: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         color: skin.tileBackground,
-                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
-                        border: Border(
-                          left: BorderSide(color: skin.windowStroke),
-                          right: BorderSide(color: skin.windowStroke),
-                          bottom: BorderSide(color: skin.windowStroke),
-                        ),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                        border: Border.all(color: skin.windowStroke),
                       ),
-                      child: ListView.separated(
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
-                        itemBuilder: (context, idx) {
-                          final app = filtered[idx];
-                          final isSelected = _selected?.name == app.name;
+                      child: Row(
+                        children: [
+                          hdr('App Name', 'name', wName, 140),
+                          hdr('Publisher', 'publisher', wPub, 110),
+                          hdr('Version', 'version', wVer, 76),
+                          hdr('Installed On', 'date', wDate, 84),
+                        ],
+                      ),
+                    ),
+                    body: _loading
+                        ? const Center(child: ProgressRing())
+                        : Container(
+                            decoration: BoxDecoration(
+                              color: skin.tileBackground,
+                              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
+                              border: Border(
+                                left: BorderSide(color: skin.windowStroke),
+                                right: BorderSide(color: skin.windowStroke),
+                                bottom: BorderSide(color: skin.windowStroke),
+                              ),
+                            ),
+                            child: ListView.separated(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
+                              itemBuilder: (context, idx) {
+                                final app = filtered[idx];
+                                final isSelected = _selected?.name == app.name;
 
-                          return GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() => _selected = app),
-                            child: Container(
-                              color: isSelected
-                                  ? skin.textAccent.withValues(alpha: 0.18)
-                                  : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    flex: 5,
+                                return GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => setState(() => _selected = app),
+                                  child: Container(
+                                    color: isSelected
+                                        ? skin.textAccent.withValues(alpha: 0.18)
+                                        : (idx.isEven ? skin.tileBackground : skin.tileBackground.withValues(alpha: 0.7)),
+                                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                                     child: Row(
                                       children: [
-                                        Icon(FluentIcons.app_icon_default, size: 16, color: skin.textAccent),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            app.name,
-                                            style: TextStyle(
-                                              color: skin.textPrimary,
-                                              fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
-                                              fontSize: 12,
+                                        SizedBox(
+                                          width: wName,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Row(
+                                              children: [
+                                                Icon(FluentIcons.app_icon_default, size: 16, color: skin.textAccent),
+                                                const SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    app.name,
+                                                    style: TextStyle(
+                                                      color: skin.textPrimary,
+                                                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w600,
+                                                      fontSize: 12,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow: TextOverflow.ellipsis,
+                                                  ),
+                                                ),
+                                              ],
                                             ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wPub,
+                                          child: Padding(
+                                            padding: const EdgeInsets.only(right: 6),
+                                            child: Text(
+                                              app.publisher,
+                                              style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wVer,
+                                          child: Text(
+                                            app.version,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                          ),
+                                        ),
+                                        SizedBox(
+                                          width: wDate,
+                                          child: Text(
+                                            app.installDate,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 12),
                                           ),
                                         ),
                                       ],
                                     ),
                                   ),
-                                  Expanded(
-                                    flex: 3,
-                                    child: Text(
-                                      app.publisher,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      app.version,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 2,
-                                    child: Text(
-                                      app.installDate,
-                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                );
+                              },
                             ),
-                          );
-                        },
-                      ),
-                    ),
+                          ),
+                  );
+                },
+              ),
             ),
           ],
         ),

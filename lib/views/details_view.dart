@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/taskman_provider.dart';
 import '../services/system_extended_service.dart';
 import '../services/system_telemetry_service.dart';
+import '../widgets/resizable_table.dart';
 
 class DetailsView extends StatefulWidget {
   const DetailsView({super.key});
@@ -251,195 +252,227 @@ class _DetailsViewState extends State<DetailsView> {
 
             const SizedBox(height: 12),
 
-            // Header with Sortable Columns
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: skin.tileBackground,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
-                border: Border.all(color: skin.windowStroke),
-              ),
-              child: Row(
-                children: [
-                  _headerCell('Name', 'name', flex: 4, skin: skin),
-                  _headerCell('PID', 'pid', flex: 2, skin: skin),
-                  _headerCell('Status', '', flex: 2, skin: skin),
-                  _headerCell('Threads', 'threads', flex: 2, skin: skin),
-                  _headerCell('CPU %', 'cpu', flex: 2, skin: skin),
-                  _headerCell('Memory', 'memory', flex: 3, skin: skin),
-                  _headerCell('GPU %', 'gpu', flex: 2, skin: skin),
-                  _headerCell('VRAM', 'vram', flex: 2, skin: skin),
-                  _headerCell('Architecture', '', flex: 2, skin: skin),
-                  _headerCell('Priority', 'priority', flex: 2, skin: skin),
-                ],
-              ),
-            ),
-
-            // Process Rows List
+            // Resizable Header & Process Rows List
             Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: skin.tileBackground,
-                  borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
-                  border: Border(
-                    left: BorderSide(color: skin.windowStroke),
-                    right: BorderSide(color: skin.windowStroke),
-                    bottom: BorderSide(color: skin.windowStroke),
-                  ),
-                ),
-                child: ListView.separated(
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
-                  itemBuilder: (context, idx) {
-                    final proc = filtered[idx];
-                    final isSelected = proc.pid == _selectedPid;
+              child: Builder(
+                builder: (context) {
+                  const tableId = 'details';
+                  final wName = provider.getColumnWidth(tableId, 'name', 200, minWidth: 110);
+                  final wPid = provider.getColumnWidth(tableId, 'pid', 74, minWidth: 56);
+                  final wStatus = provider.getColumnWidth(tableId, 'status', 92, minWidth: 70);
+                  final wThreads = provider.getColumnWidth(tableId, 'threads', 76, minWidth: 58);
+                  final wCpu = provider.getColumnWidth(tableId, 'cpu', 76, minWidth: 58);
+                  final wMem = provider.getColumnWidth(tableId, 'memory', 110, minWidth: 80);
+                  final wGpu = provider.getColumnWidth(tableId, 'gpu', 76, minWidth: 58);
+                  final wVram = provider.getColumnWidth(tableId, 'vram', 92, minWidth: 70);
+                  final wArch = provider.getColumnWidth(tableId, 'arch', 102, minWidth: 76);
+                  final wPrio = provider.getColumnWidth(tableId, 'priority', 102, minWidth: 74);
+                  final totalW = wName + wPid + wStatus + wThreads + wCpu + wMem + wGpu + wVram + wArch + wPrio + 28;
 
-                    return GestureDetector(
-                      onTap: () => setState(() => _selectedPid = proc.pid),
-                      onSecondaryTapUp: (details) {
-                        setState(() => _selectedPid = proc.pid);
-                        _showContextMenu(context, details.globalPosition, proc, provider);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        color: isSelected ? skin.textAccent.withValues(alpha: 0.15) : Colors.transparent,
-                        child: Row(
-                          children: [
-                            // Name & Icon
-                            Expanded(
-                              flex: 4,
-                              child: Row(
-                                children: [
-                                  Icon(FluentIcons.process_meta_task, size: 14, color: skin.textAccent),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      proc.name,
-                                      style: TextStyle(
-                                        color: skin.textPrimary,
-                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                        fontSize: 12.5,
-                                      ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            // PID
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                '${proc.pid}',
-                                style: TextStyle(color: skin.textSecondary, fontFamily: 'Consolas', fontSize: 12),
-                              ),
-                            ),
-                            // Status
-                            Expanded(
-                              flex: 2,
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFF00E676),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'Running',
-                                    style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            // Threads
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                '${proc.threadCount}',
-                                style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                              ),
-                            ),
-                            // CPU %
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                '${proc.cpuPercent.toStringAsFixed(1)}%',
-                                style: TextStyle(
-                                  color: proc.cpuPercent > 10.0 ? skin.getChannel('cpu').accent : skin.textPrimary,
-                                  fontWeight: proc.cpuPercent > 10.0 ? FontWeight.bold : FontWeight.normal,
-                                  fontFamily: 'Consolas',
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            // Memory
-                            Expanded(
-                              flex: 3,
-                              child: Text(
-                                proc.formattedMemory,
-                                style: TextStyle(color: skin.textPrimary, fontFamily: 'Consolas', fontSize: 12),
-                              ),
-                            ),
-                            // GPU %
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                proc.gpuPercent > 0 ? '${proc.gpuPercent.toStringAsFixed(1)}%' : '-',
-                                style: TextStyle(
-                                  color: proc.gpuPercent > 5.0
-                                      ? skin.getChannel('gpu').accent
-                                      : skin.textSecondary,
-                                  fontFamily: 'Consolas',
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            // VRAM
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                proc.gpuDedicatedBytes > 0 ? proc.formattedGpuVram : '-',
-                                style: TextStyle(
-                                  color: proc.gpuDedicatedBytes > 0
-                                      ? skin.getChannel('gpu').accent
-                                      : skin.textSecondary,
-                                  fontFamily: 'Consolas',
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                            // Architecture
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                'x64 (64-bit)',
-                                style: TextStyle(color: skin.textSecondary, fontSize: 12),
-                              ),
-                            ),
-                            // Priority
-                            Expanded(
-                              flex: 2,
-                              child: Text(
-                                proc.priorityName,
-                                style: TextStyle(
-                                  color: proc.priorityClass == priorityHigh || proc.priorityClass == priorityRealtime
-                                      ? const Color(0xFFFF9500)
-                                      : skin.textSecondary,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ),
-                          ],
+                  return ResizableTableViewport(
+                    contentWidth: totalW,
+                    header: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      decoration: BoxDecoration(
+                        color: skin.tileBackground,
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                        border: Border.all(color: skin.windowStroke),
+                      ),
+                      child: Row(
+                        children: [
+                          _headerCell('Name', 'name', tableId: tableId, colId: 'name', width: wName, minWidth: 110, provider: provider, skin: skin),
+                          _headerCell('PID', 'pid', tableId: tableId, colId: 'pid', width: wPid, minWidth: 56, provider: provider, skin: skin),
+                          _headerCell('Status', '', tableId: tableId, colId: 'status', width: wStatus, minWidth: 70, provider: provider, skin: skin),
+                          _headerCell('Threads', 'threads', tableId: tableId, colId: 'threads', width: wThreads, minWidth: 58, provider: provider, skin: skin),
+                          _headerCell('CPU %', 'cpu', tableId: tableId, colId: 'cpu', width: wCpu, minWidth: 58, provider: provider, skin: skin),
+                          _headerCell('Memory', 'memory', tableId: tableId, colId: 'memory', width: wMem, minWidth: 80, provider: provider, skin: skin),
+                          _headerCell('GPU %', 'gpu', tableId: tableId, colId: 'gpu', width: wGpu, minWidth: 58, provider: provider, skin: skin),
+                          _headerCell('VRAM', 'vram', tableId: tableId, colId: 'vram', width: wVram, minWidth: 70, provider: provider, skin: skin),
+                          _headerCell('Architecture', '', tableId: tableId, colId: 'arch', width: wArch, minWidth: 76, provider: provider, skin: skin),
+                          _headerCell('Priority', 'priority', tableId: tableId, colId: 'priority', width: wPrio, minWidth: 74, provider: provider, skin: skin),
+                        ],
+                      ),
+                    ),
+                    body: Container(
+                      decoration: BoxDecoration(
+                        color: skin.tileBackground,
+                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(6)),
+                        border: Border(
+                          left: BorderSide(color: skin.windowStroke),
+                          right: BorderSide(color: skin.windowStroke),
+                          bottom: BorderSide(color: skin.windowStroke),
                         ),
                       ),
-                    );
-                  },
-                ),
+                      child: ListView.separated(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, index) => Divider(style: DividerThemeData(horizontalMargin: EdgeInsets.zero)),
+                        itemBuilder: (context, idx) {
+                          final proc = filtered[idx];
+                          final isSelected = proc.pid == _selectedPid;
+
+                          return GestureDetector(
+                            onTap: () => setState(() => _selectedPid = proc.pid),
+                            onSecondaryTapUp: (details) {
+                              setState(() => _selectedPid = proc.pid);
+                              _showContextMenu(context, details.globalPosition, proc, provider);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              color: isSelected ? skin.textAccent.withValues(alpha: 0.15) : Colors.transparent,
+                              child: Row(
+                                children: [
+                                  SizedBox(
+                                    width: wName,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: Row(
+                                        children: [
+                                          Icon(FluentIcons.process_meta_task, size: 14, color: skin.textAccent),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              proc.name,
+                                              style: TextStyle(
+                                                color: skin.textPrimary,
+                                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                                                fontSize: 12.5,
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wPid,
+                                    child: Text(
+                                      '${proc.pid}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: skin.textSecondary, fontFamily: 'Consolas', fontSize: 12),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wStatus,
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 6,
+                                          height: 6,
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFF00E676),
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: Text(
+                                            'Running',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wThreads,
+                                    child: Text(
+                                      '${proc.threadCount}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wCpu,
+                                    child: Text(
+                                      '${proc.cpuPercent.toStringAsFixed(1)}%',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: proc.cpuPercent > 10.0 ? skin.getChannel('cpu').accent : skin.textPrimary,
+                                        fontWeight: proc.cpuPercent > 10.0 ? FontWeight.bold : FontWeight.normal,
+                                        fontFamily: 'Consolas',
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wMem,
+                                    child: Text(
+                                      proc.formattedMemory,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: skin.textPrimary, fontFamily: 'Consolas', fontSize: 12),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wGpu,
+                                    child: Text(
+                                      proc.gpuPercent > 0 ? '${proc.gpuPercent.toStringAsFixed(1)}%' : '-',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: proc.gpuPercent > 5.0
+                                            ? skin.getChannel('gpu').accent
+                                            : skin.textSecondary,
+                                        fontFamily: 'Consolas',
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wVram,
+                                    child: Text(
+                                      proc.gpuDedicatedBytes > 0 ? proc.formattedGpuVram : '-',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: proc.gpuDedicatedBytes > 0
+                                            ? skin.getChannel('gpu').accent
+                                            : skin.textSecondary,
+                                        fontFamily: 'Consolas',
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wArch,
+                                    child: Text(
+                                      'x64 (64-bit)',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: skin.textSecondary, fontSize: 12),
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: wPrio,
+                                    child: Text(
+                                      proc.priorityName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: proc.priorityClass == priorityHigh || proc.priorityClass == priorityRealtime
+                                            ? const Color(0xFFFF9500)
+                                            : skin.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ],
@@ -448,46 +481,62 @@ class _DetailsViewState extends State<DetailsView> {
     );
   }
 
-  Widget _headerCell(String title, String colKey, {required int flex, required dynamic skin}) {
+  Widget _headerCell(
+    String title,
+    String colKey, {
+    required String tableId,
+    required String colId,
+    required double width,
+    required double minWidth,
+    required TaskManProvider provider,
+    required dynamic skin,
+  }) {
     final isSorted = _sortColumn == colKey;
-    return Expanded(
-      flex: flex,
-      child: GestureDetector(
-        onTap: colKey.isEmpty
-            ? null
-            : () {
-                setState(() {
-                  if (_sortColumn == colKey) {
-                    _sortAsc = !_sortAsc;
-                  } else {
-                    _sortColumn = colKey;
-                    _sortAsc = false;
-                  }
-                });
-              },
-        child: MouseRegion(
-          cursor: colKey.isEmpty ? SystemMouseCursors.basic : SystemMouseCursors.click,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
+    return ResizableHeaderCell(
+      width: width,
+      minWidth: minWidth,
+      dividerColor: skin.windowStroke,
+      highlightColor: skin.textAccent,
+      onTap: colKey.isEmpty
+          ? null
+          : () {
+              setState(() {
+                if (_sortColumn == colKey) {
+                  _sortAsc = !_sortAsc;
+                } else {
+                  _sortColumn = colKey;
+                  _sortAsc = false;
+                }
+              });
+            },
+      onResize: (w) => provider.setColumnWidth(tableId, colId, w, minWidth: minWidth),
+      onDoubleClickResize: () => provider.resetColumnWidth(tableId, colId),
+      child: MouseRegion(
+        cursor: colKey.isEmpty ? SystemMouseCursors.basic : SystemMouseCursors.click,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
                 title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: isSorted ? skin.textAccent : skin.textSecondary,
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
                 ),
               ),
-              if (isSorted) ...[
-                const SizedBox(width: 4),
-                Icon(
-                  _sortAsc ? FluentIcons.chevron_up : FluentIcons.chevron_down,
-                  size: 10,
-                  color: skin.textAccent,
-                ),
-              ],
+            ),
+            if (isSorted) ...[
+              const SizedBox(width: 4),
+              Icon(
+                _sortAsc ? FluentIcons.chevron_up : FluentIcons.chevron_down,
+                size: 10,
+                color: skin.textAccent,
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );

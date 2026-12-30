@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 import 'package:win32/win32.dart';
 
 import 'gpu_taskman_service.dart';
+import 'process_metadata_service.dart';
 import 'thermal_telemetry_service.dart';
 
 // Priority class constants
@@ -42,7 +43,11 @@ final class _ProcessIoCounters extends Struct {
 
 class ProcessInfo {
   final int pid;
+  final int parentPid;
+  final int creationTimeKey;
   final String name;
+  final String friendlyName;
+  final String companyName;
   final String fullPath;
   final int threadCount;
   final int memoryBytes;
@@ -52,6 +57,9 @@ class ProcessInfo {
   final double powerUsageScore;
   final double powerUsageTrendScore;
   final int priorityClass;
+  final bool isProtected;
+  final String processType;
+  final List<String> hostedServices;
   final int gpuDedicatedBytes;
   final int gpuSharedBytes;
   final int gpuCommittedBytes;
@@ -63,7 +71,11 @@ class ProcessInfo {
 
   const ProcessInfo({
     required this.pid,
+    this.parentPid = 0,
+    this.creationTimeKey = 0,
     required this.name,
+    this.friendlyName = '',
+    this.companyName = '',
     required this.fullPath,
     required this.threadCount,
     required this.memoryBytes,
@@ -73,6 +85,9 @@ class ProcessInfo {
     this.powerUsageScore = 0.0,
     this.powerUsageTrendScore = 0.0,
     this.priorityClass = priorityNormal,
+    this.isProtected = false,
+    this.processType = 'User',
+    this.hostedServices = const [],
     this.gpuDedicatedBytes = 0,
     this.gpuSharedBytes = 0,
     this.gpuCommittedBytes = 0,
@@ -422,17 +437,19 @@ class SystemTelemetryService {
     };
   }
 
-  Map<int, int> _getProcessThreads() {
-    return const <int, int>{};
-  }
-
   List<ProcessInfo> _getRunningProcesses() {
     final list = <ProcessInfo>[];
     if (!Platform.isWindows || Platform.environment['FLUTTER_TEST'] == 'true') {
       return _getSimulatedProcesses();
     }
 
-    final threadMap = _getProcessThreads();
+    final metaSvc = ProcessMetadataService.instance;
+    metaSvc.refreshHostedServicesIfStale();
+
+    // Fast Toolhelp32 snapshot resolves names, parent PIDs, and thread counts
+    // even for PPL/protected processes where OpenProcess fails.
+    final toolhelp = metaSvc.snapshotToolhelpProcesses();
+
     final currentProcTimes = <int, int>{};
     final currentProcDiskBytes = <int, int>{};
     final currentProcOtherIoBytes = <int, int>{};
@@ -440,139 +457,183 @@ class SystemTelemetryService {
     final elapsedSec = max(0.25, now.difference(_lastIoSampleTime).inMilliseconds / 1000.0);
     _lastIoSampleTime = now;
 
-    try {
-      final pPids = calloc<Uint32>(1024);
-      final pBytesNeeded = calloc<Uint32>();
-      final enumRes = EnumProcesses(pPids, 1024 * sizeOf<Uint32>(), pBytesNeeded);
+    final allPids = <int>{...toolhelp.keys};
 
+    try {
+      final pPids = calloc<Uint32>(2048);
+      final pBytesNeeded = calloc<Uint32>();
+      final enumRes = EnumProcesses(pPids, 2048 * sizeOf<Uint32>(), pBytesNeeded);
       if (enumRes.value) {
         final count = pBytesNeeded.value ~/ sizeOf<Uint32>();
         for (int i = 0; i < count; i++) {
-          final pid = pPids[i];
-          if (pid <= 4) continue;
-
-          final openRes = OpenProcess(
-            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION,
-            false,
-            pid,
-          );
-          var hProcess = openRes.value;
-          if (hProcess == nullptr) {
-            final fallback = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
-            hProcess = fallback.value;
-          }
-
-          if (hProcess != nullptr) {
-            final nameBuffer = wsalloc(MAX_PATH);
-            final sizePtr = calloc<Uint32>();
-            sizePtr.value = MAX_PATH;
-            final qRes = QueryFullProcessImageName(
-              hProcess,
-              PROCESS_NAME_WIN32,
-              nameBuffer,
-              sizePtr,
-            );
-
-            String name = 'Process $pid';
-            String fullPath = '';
-            if (qRes.value) {
-              fullPath = nameBuffer.toDartString();
-              name = fullPath.split(r'\').last;
-            }
-            free(nameBuffer);
-            free(sizePtr);
-
-            int workingSetBytes = 0;
-            final pmc = calloc<PROCESS_MEMORY_COUNTERS>();
-            pmc.ref.cb = sizeOf<PROCESS_MEMORY_COUNTERS>();
-            final memRes = GetProcessMemoryInfo(
-              hProcess,
-              pmc,
-              sizeOf<PROCESS_MEMORY_COUNTERS>(),
-            );
-            if (memRes.value) {
-              workingSetBytes = pmc.ref.WorkingSetSize;
-            }
-            free(pmc);
-
-            // Query Priority Class using cached FFI function
-            int prio = PRIORITY_NORMAL;
-            if (_getPriorityClass != null) {
-              try {
-                prio = _getPriorityClass!(hProcess.address);
-              } catch (_) {}
-            }
-
-            // Authentic CPU % Calculation via GetProcessTimes
-            double procCpu = 0.0;
-            final creationTime = calloc<FILETIME>();
-            final exitTime = calloc<FILETIME>();
-            final kernelTime = calloc<FILETIME>();
-            final userTime = calloc<FILETIME>();
-            final timesRes = GetProcessTimes(hProcess, creationTime, exitTime, kernelTime, userTime);
-            if (timesRes.value) {
-              final curTotal = _fileTimeToBigInt(kernelTime.ref) + _fileTimeToBigInt(userTime.ref);
-              currentProcTimes[pid] = curTotal;
-              final prev = _prevProcTimes[pid];
-              if (prev != null && _lastTotalSysTime > 0) {
-                final delta = curTotal - prev;
-                if (delta > 0) {
-                  procCpu = double.parse(((delta * 100.0) / _lastTotalSysTime).clamp(0.0, 100.0).toStringAsFixed(1));
-                }
-              }
-            }
-            free(creationTime);
-            free(exitTime);
-            free(kernelTime);
-            free(userTime);
-
-            // Authentic Per-Process Disk & Network I/O via GetProcessIoCounters
-            double procDiskMBs = 0.0;
-            double procNetMbps = 0.0;
-            if (_getProcessIoCounters != null) {
-              final ioPtr = calloc<_ProcessIoCounters>();
-              try {
-                if (_getProcessIoCounters!(hProcess.address, ioPtr) != 0) {
-                  final diskBytes = ioPtr.ref.readTransferCount + ioPtr.ref.writeTransferCount;
-                  final otherBytes = ioPtr.ref.otherTransferCount;
-                  currentProcDiskBytes[pid] = diskBytes;
-                  currentProcOtherIoBytes[pid] = otherBytes;
-
-                  final prevDisk = _prevProcDiskBytes[pid];
-                  if (prevDisk != null && diskBytes >= prevDisk) {
-                    procDiskMBs = ((diskBytes - prevDisk) / (1024.0 * 1024.0)) / elapsedSec;
-                    if (procDiskMBs < 0.05) procDiskMBs = 0.0;
-                  }
-                  final prevOther = _prevProcOtherIoBytes[pid];
-                  if (prevOther != null && otherBytes >= prevOther) {
-                    procNetMbps = (((otherBytes - prevOther) * 8.0) / 1000000.0) / elapsedSec;
-                    if (procNetMbps < 0.05) procNetMbps = 0.0;
-                  }
-                }
-              } catch (_) {}
-              free(ioPtr);
-            }
-
-            CloseHandle(hProcess);
-
-            list.add(
-              ProcessInfo(
-                pid: pid,
-                name: name,
-                fullPath: fullPath,
-                threadCount: threadMap[pid] ?? 1,
-                memoryBytes: workingSetBytes,
-                cpuPercent: procCpu,
-                diskMBs: procDiskMBs,
-                networkMbps: procNetMbps,
-                priorityClass: prio,
-              ),
-            );
-          }
+          allPids.add(pPids[i]);
         }
       }
       free(pPids);
       free(pBytesNeeded);
+
+      for (final pid in allPids) {
+        if (pid == 0) continue; // skip System Idle Process from active process list
+
+        final th = toolhelp[pid];
+        final openRes = OpenProcess(
+          PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_INFORMATION,
+          false,
+          pid,
+        );
+        var hProcess = openRes.value;
+        if (hProcess == nullptr) {
+          final fallback = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+          hProcess = fallback.value;
+        }
+
+        String name = '';
+        String fullPath = '';
+        int workingSetBytes = 0;
+        int prio = PRIORITY_NORMAL;
+        double procCpu = 0.0;
+        double procDiskMBs = 0.0;
+        double procNetMbps = 0.0;
+        int creationKey = 0;
+        bool isProtected = false;
+
+        if (hProcess != nullptr) {
+          final nameBuffer = wsalloc(MAX_PATH);
+          final sizePtr = calloc<Uint32>();
+          sizePtr.value = MAX_PATH;
+          final qRes = QueryFullProcessImageName(
+            hProcess,
+            PROCESS_NAME_WIN32,
+            nameBuffer,
+            sizePtr,
+          );
+          if (qRes.value) {
+            fullPath = nameBuffer.toDartString();
+            name = fullPath.split(r'\').last;
+          }
+          free(nameBuffer);
+          free(sizePtr);
+
+          final pmc = calloc<PROCESS_MEMORY_COUNTERS>();
+          pmc.ref.cb = sizeOf<PROCESS_MEMORY_COUNTERS>();
+          final memRes = GetProcessMemoryInfo(
+            hProcess,
+            pmc,
+            sizeOf<PROCESS_MEMORY_COUNTERS>(),
+          );
+          if (memRes.value) {
+            workingSetBytes = pmc.ref.WorkingSetSize;
+          }
+          free(pmc);
+
+          if (_getPriorityClass != null) {
+            try {
+              final pVal = _getPriorityClass!(hProcess.address);
+              if (pVal != 0) prio = pVal;
+            } catch (_) {}
+          }
+
+          final creationTime = calloc<FILETIME>();
+          final exitTime = calloc<FILETIME>();
+          final kernelTime = calloc<FILETIME>();
+          final userTime = calloc<FILETIME>();
+          final timesRes = GetProcessTimes(hProcess, creationTime, exitTime, kernelTime, userTime);
+          if (timesRes.value) {
+            creationKey = _fileTimeToBigInt(creationTime.ref);
+            final curTotal = _fileTimeToBigInt(kernelTime.ref) + _fileTimeToBigInt(userTime.ref);
+            currentProcTimes[pid] = curTotal;
+            final prev = _prevProcTimes[pid];
+            if (prev != null && _lastTotalSysTime > 0) {
+              final delta = curTotal - prev;
+              if (delta > 0) {
+                procCpu = double.parse(((delta * 100.0) / _lastTotalSysTime).clamp(0.0, 100.0).toStringAsFixed(1));
+              }
+            }
+          }
+          free(creationTime);
+          free(exitTime);
+          free(kernelTime);
+          free(userTime);
+
+          if (_getProcessIoCounters != null) {
+            final ioPtr = calloc<_ProcessIoCounters>();
+            try {
+              if (_getProcessIoCounters!(hProcess.address, ioPtr) != 0) {
+                final diskBytes = ioPtr.ref.readTransferCount + ioPtr.ref.writeTransferCount;
+                final otherBytes = ioPtr.ref.otherTransferCount;
+                currentProcDiskBytes[pid] = diskBytes;
+                currentProcOtherIoBytes[pid] = otherBytes;
+
+                final prevDisk = _prevProcDiskBytes[pid];
+                if (prevDisk != null && diskBytes >= prevDisk) {
+                  procDiskMBs = ((diskBytes - prevDisk) / (1024.0 * 1024.0)) / elapsedSec;
+                  if (procDiskMBs < 0.05) procDiskMBs = 0.0;
+                }
+                final prevOther = _prevProcOtherIoBytes[pid];
+                if (prevOther != null && otherBytes >= prevOther) {
+                  procNetMbps = (((otherBytes - prevOther) * 8.0) / 1000000.0) / elapsedSec;
+                  if (procNetMbps < 0.05) procNetMbps = 0.0;
+                }
+              }
+            } catch (_) {}
+            free(ioPtr);
+          }
+
+          CloseHandle(hProcess);
+          if (fullPath.isEmpty) {
+            isProtected = true;
+          }
+        } else {
+          // OpenProcess failed (PPL / Access Denied) — still include if Toolhelp32 saw it
+          isProtected = true;
+          if (th == null && pid != 4) continue;
+        }
+
+        // Fallback name resolution chain:
+        // 1. QueryFullProcessImageNameW (already in `name`)
+        // 2. Well-known system/kernel PIDs
+        // 3. Toolhelp32 snapshot `szExeFile`
+        // 4. Clear restricted fallback label (never blank "Process <PID>")
+        if (name.isEmpty) {
+          name = ProcessMetadataService.wellKnownSystemName(pid, th?.exeName) ??
+              (th != null && th.exeName.isNotEmpty
+                  ? th.exeName
+                  : ProcessMetadataService.formatRestrictedFallbackName(pid, accessDenied: isProtected));
+        } else {
+          name = ProcessMetadataService.wellKnownSystemName(pid, name) ?? name;
+        }
+
+        final peInfo = fullPath.isNotEmpty ? metaSvc.getPeVersionInfo(fullPath) : const PeVersionInfo();
+        final hostedServices = metaSvc.getHostedServices(pid);
+        final procType = ProcessMetadataService.classifyProcessType(
+          pid: pid,
+          name: name,
+          fullPath: fullPath,
+          isProtected: isProtected,
+          hostedServices: hostedServices,
+        );
+
+        list.add(
+          ProcessInfo(
+            pid: pid,
+            parentPid: th?.parentPid ?? 0,
+            creationTimeKey: creationKey,
+            name: name,
+            friendlyName: peInfo.bestFriendlyName,
+            companyName: peInfo.companyName,
+            fullPath: fullPath,
+            threadCount: th?.threads ?? 1,
+            memoryBytes: workingSetBytes,
+            cpuPercent: procCpu,
+            diskMBs: procDiskMBs,
+            networkMbps: procNetMbps,
+            priorityClass: prio,
+            isProtected: isProtected,
+            processType: procType,
+            hostedServices: hostedServices,
+          ),
+        );
+      }
 
       _prevProcTimes.clear();
       _prevProcTimes.addAll(currentProcTimes);
@@ -580,6 +641,7 @@ class SystemTelemetryService {
       _prevProcDiskBytes.addAll(currentProcDiskBytes);
       _prevProcOtherIoBytes.clear();
       _prevProcOtherIoBytes.addAll(currentProcOtherIoBytes);
+      metaSvc.pruneExitedPids(allPids);
     } catch (_) {
       return _getSimulatedProcesses();
     }
@@ -665,7 +727,11 @@ class SystemTelemetryService {
 
       return ProcessInfo(
         pid: p.pid,
+        parentPid: p.parentPid,
+        creationTimeKey: p.creationTimeKey,
         name: p.name,
+        friendlyName: p.friendlyName,
+        companyName: p.companyName,
         fullPath: p.fullPath,
         threadCount: p.threadCount,
         memoryBytes: p.memoryBytes,
@@ -675,6 +741,9 @@ class SystemTelemetryService {
         powerUsageScore: powerScore,
         powerUsageTrendScore: trendScore,
         priorityClass: p.priorityClass,
+        isProtected: p.isProtected,
+        processType: p.processType,
+        hostedServices: p.hostedServices,
         gpuDedicatedBytes: gpu?.dedicatedBytes ?? 0,
         gpuSharedBytes: gpu?.sharedBytes ?? 0,
         gpuCommittedBytes: gpu?.committedBytes ?? 0,
